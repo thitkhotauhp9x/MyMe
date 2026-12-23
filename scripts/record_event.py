@@ -87,6 +87,17 @@ def describe(event: dict) -> tuple[str, list[str]]:
     return f"GitHub {EVENT_NAME} activity recorded", details + [f"- **Action:** {action}"]
 
 
+def append_entry(path: Path, entry: list[str], marker: str = "") -> bool:
+    """Append an event once; return False when its run marker already exists."""
+    if marker and path.exists() and marker in path.read_text(encoding="utf-8"):
+        return False
+    appended = append_entry(path, entry, marker)
+    if not appended:
+        print(f"Event {RUN_ID} already recorded; skipping duplicate.")
+
+    return True
+
+
 def main() -> None:
     now = datetime.now(TZ)
     event = read_event()
@@ -98,8 +109,10 @@ def main() -> None:
             f"# {now:%Y-%m-%d} — Daily Activity Log\n\nTimezone: Asia/Ho_Chi_Minh\n",
             encoding="utf-8",
         )
+    marker = f"<!-- myme-event:{clean(RUN_ID, 100)} -->" if RUN_ID else ""
     entry = [
         "",
+        marker,
         f"## {now:%H:%M:%S} — {clean(title)}",
         f"- **Objective:** Maintain an auditable activity history.",
         *details,
