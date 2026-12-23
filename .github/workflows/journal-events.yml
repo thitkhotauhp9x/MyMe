@@ -30,10 +30,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: myme-journal-main
-  cancel-in-progress: false
-
 jobs:
   test-and-record:
     if: github.repository == 'thitkhotauhp9x/MyMe'
