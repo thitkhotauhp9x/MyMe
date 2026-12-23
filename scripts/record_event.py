@@ -91,10 +91,8 @@ def append_entry(path: Path, entry: list[str], marker: str = "") -> bool:
     """Append an event once; return False when its run marker already exists."""
     if marker and path.exists() and marker in path.read_text(encoding="utf-8"):
         return False
-    appended = append_entry(path, entry, marker)
-    if not appended:
-        print(f"Event {RUN_ID} already recorded; skipping duplicate.")
-
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("\\n".join(entry) + "\\n")
     return True
 
 
