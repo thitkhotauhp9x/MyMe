@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/thitkhotauhp9x/MyMe/blob/main/schemas/session-summary.schema.json",
+  "title": "MyMe Summary-Only Session",
+  "description": "A concise session summary. Full conversation transcripts are not accepted or stored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary"],
+  "properties": {
+    "title": {"type": "string", "maxLength": 120},
+    "summary": {"type": "string", "minLength": 1, "maxLength": 1500},
+    "project": {"type": "string", "maxLength": 200},
+    "topics": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+    "decisions": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+    "outcome": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+    "next_steps": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+    "evidence": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 300}},
+    "confidence": {"type": "string", "maxLength": 160}
+  }
+}
