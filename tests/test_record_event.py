@@ -16,6 +16,24 @@ class RecordEventTests(unittest.TestCase):
         self.assertEqual(record_event.clean(" a\n b "), "a b")
         self.assertEqual(len(record_event.clean("x" * 600)), 500)
 
+    def test_append_entry_is_idempotent_for_same_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "journal.md"
+            entry = ["", "<!-- myme-event:123 -->", "## Event"]
+            self.assertTrue(record_event.append_entry(path, entry, "<!-- myme-event:123 -->"))
+            self.assertFalse(record_event.append_entry(path, entry, "<!-- myme-event:123 -->"))
+            rendered = path.read_text(encoding="utf-8")
+            self.assertEqual(rendered.count("myme-event:123"), 1)
+            self.assertIn("\\n## Event\\n", rendered)
+
+    def test_append_entry_without_marker_always_appends(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "journal.md"
+            entry = ["## Event"]
+            self.assertTrue(record_event.append_entry(path, entry))
+            self.assertTrue(record_event.append_entry(path, entry))
+            self.assertEqual(path.read_text(encoding="utf-8").count("## Event"), 2)
+
     def test_push_description_does_not_include_commit_messages(self):
         old_name = record_event.EVENT_NAME
         old_action = record_event.EVENT_ACTION
