@@ -16,6 +16,12 @@ class RecordEventTests(unittest.TestCase):
         self.assertEqual(record_event.clean(" a\n b "), "a b")
         self.assertEqual(len(record_event.clean("x" * 600)), 500)
 
+    def test_clean_redacts_common_credentials(self):
+        self.assertEqual(
+            record_event.clean("api_key=abc123 ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"),
+            "api_key=[REDACTED] [REDACTED]",
+        )
+
     def test_append_entry_is_idempotent_for_same_run(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "journal.md"
