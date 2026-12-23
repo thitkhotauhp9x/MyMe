@@ -1,13 +1,13 @@
-# MyMe — Activity Journal
+# MyMe — Personal Activity & Knowledge Journal
 
-A journal for recording work sessions, decisions, experiments, project progress, and follow-up actions observed in conversations and connected tools.
+A privacy-conscious journal for recording work sessions, decisions, experiments, project progress, and follow-up actions observed in conversations and connected tools.
 
 ## Operating principles
 
 - **Evidence first:** separate observed facts from interpretation and assumptions.
 - **No invented activity:** never claim to observe device activity, browser history, files, or conversations unavailable in the current session or through explicitly connected sources.
 - **Traceability:** include timestamps (Asia/Ho_Chi_Minh), source, project/repository, outcome, and links where available.
-- **Privacy:** exclude passwords, tokens, API keys, personal secrets, and sensitive personal data.
+- **Privacy:** exclude passwords, tokens, API keys, personal secrets, and sensitive personal data. Prefer concise session summaries over full transcripts.
 - **Append-oriented:** preserve prior entries; record corrections as amendments.
 - **Human review:** mark uncertain or inferred statements clearly.
 
@@ -17,15 +17,21 @@ A journal for recording work sessions, decisions, experiments, project progress,
 - `projects/README.md` — project index and current status.
 - `decisions/README.md` — durable decisions and rationale.
 - `templates/daily-log.md` — entry template.
-- `automation/README.md` — supported automation model and setup notes.
+- `automation/` — automation design and setup notes.
+- `scripts/record_event.py` — GitHub event recorder.
+- `scripts/capture_session.py` — structured JSON session-summary capture CLI.
+- `schemas/session-summary.example.json` — session summary example.
+- `tests/` — automated tests.
 
-## Entry format
+## Capture modes
 
-Each entry should contain timestamp/timezone, objective, source, actions performed, outcome and verification evidence, decisions/blockers/next step, and confidence label: observed / user-reported / inferred / unverified.
+1. **GitHub event automation:** records repository pushes, PRs, issues, and releases.
+2. **Actions manual dispatch:** accepts a short session summary from the GitHub Actions UI.
+3. **Structured local capture:** run `python scripts/capture_session.py session.json --root .`; use `--dry-run` to preview.
 
 ## Automation boundary
 
-The assistant can write entries to this repository when asked or when an available connected workflow explicitly invokes it. It does **not** continuously monitor ChatGPT, the user's computer, or other apps in the background. Recurring capture requires an explicit event source (such as GitHub webhooks or a scheduled workflow) with reviewed permissions and data scope.
+MyMe does not independently read all ChatGPT conversations or monitor the user's computer in the background. Fully automatic conversation capture requires a separately authorized integration that sends a structured summary to MyMe. See [MyMe v2 session capture](automation/V2-SESSION-CAPTURE.md).
 
 ## Timezone
 
