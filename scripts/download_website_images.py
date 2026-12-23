@@ -73,8 +73,12 @@ def css_urls(value: str) -> list[str]:
     """Extract URL payloads from CSS url(...) expressions."""
     pattern = r"""url\(\s*(?:['"])?(.*?)(?:['"])?\s*\)"""
     found = re.findall(pattern, value or "", re.I)
-    return [url.strip().strip("\\"'") for url in found if url.strip()]
-
+    urls: list[str] = []
+    for item in found:
+        cleaned = item.strip().strip(chr(34) + chr(39))
+        if cleaned:
+            urls.append(cleaned)
+    return urls
 
 def collect_candidates(soup: BeautifulSoup, page_url: str) -> list[tuple[str, str]]:
     candidates: list[tuple[str, str]] = []
