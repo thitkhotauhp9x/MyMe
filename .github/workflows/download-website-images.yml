@@ -51,7 +51,7 @@ jobs:
         run: python scripts/download_website_images.py
 
       - name: Upload ZIP and manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: website-images
           path: |
