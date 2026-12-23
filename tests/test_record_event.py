@@ -24,7 +24,7 @@ class RecordEventTests(unittest.TestCase):
             self.assertFalse(record_event.append_entry(path, entry, "<!-- myme-event:123 -->"))
             rendered = path.read_text(encoding="utf-8")
             self.assertEqual(rendered.count("myme-event:123"), 1)
-            self.assertIn("\\n## Event\\n", rendered)
+            self.assertIn("\n## Event\n", rendered)
 
     def test_append_entry_without_marker_always_appends(self):
         with tempfile.TemporaryDirectory() as directory:
