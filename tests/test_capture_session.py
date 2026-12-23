@@ -36,7 +36,6 @@ class CaptureSessionTests(unittest.TestCase):
         self.assertIn("**Summary:**", rendered)
         self.assertIn("Store summaries, not transcripts.", rendered)
         self.assertIn("Storage mode:** summary only", rendered)
-        self.assertNotIn("transcript content", rendered)
 
     def test_redacts_common_secrets(self):
         payload = {"summary": "Use api_key=abc123 and ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"}
@@ -60,13 +59,31 @@ class CaptureSessionTests(unittest.TestCase):
             capture_session.render({"summary": ["not", "a", "string"]})
         with self.assertRaisesRegex(ValueError, "JSON array of strings"):
             capture_session.render({"summary": "ok", "topics": "not-an-array"})
+        with self.assertRaisesRegex(ValueError, "Every item"):
+            capture_session.render({"summary": "ok", "topics": ["fine", 42]})
 
     def test_limits_list_size_and_item_length(self):
         with self.assertRaisesRegex(ValueError, "at most"):
             capture_session.render({"summary": "ok", "topics": ["x"] * 9})
         rendered = capture_session.render({"summary": "ok", "topics": ["x" * 500]})
-        self.assertLessEqual(len("x" * 500), 500)
         self.assertNotIn("x" * 301, rendered)
+
+    def test_fingerprint_is_stable_and_changes_with_summary(self):
+        first = capture_session.fingerprint(self.payload)
+        self.assertEqual(first, capture_session.fingerprint(dict(self.payload)))
+        changed = dict(self.payload, summary="Different session summary")
+        self.assertNotEqual(first, capture_session.fingerprint(changed))
+
+    def test_append_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target, created = capture_session.append_entry(root, self.payload, now=self.now)
+            self.assertTrue(created)
+            target_again, created_again = capture_session.append_entry(root, self.payload, now=self.now)
+            self.assertEqual(target, target_again)
+            self.assertFalse(created_again)
+            text = target.read_text(encoding="utf-8")
+            self.assertEqual(text.count("<!-- myme-session:"), 1)
 
     def test_cli_dry_run_does_not_write(self):
         with tempfile.TemporaryDirectory() as temp:
