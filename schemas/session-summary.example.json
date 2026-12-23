@@ -1,6 +1,6 @@
 {
   "title": "Short session title",
-  "summary": "A concise summary of the session's goal, key work, and result. Do not paste the conversation transcript.",
+  "summary": "A concise summary of the session objective, key work, and outcome. Do not paste the conversation transcript.",
   "project": "owner/repository or project name",
   "topics": ["Topic 1", "Topic 2"],
   "decisions": ["Decision and brief rationale"],
