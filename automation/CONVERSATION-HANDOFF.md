@@ -50,7 +50,7 @@ The CLI uses a deterministic content fingerprint to skip duplicate summaries for
 
 ### GitHub event writer reliability
 
-The event workflow uses bounded push retries instead of a single shared concurrency group. GitHub concurrency groups retain only one pending run per group, so a burst of events could otherwise replace an older pending run. Each workflow run is tagged in the journal with its unique run ID; rerunning the same workflow therefore does not append the same event twice. Push races are retried by fetching the latest `main`, regenerating the entry, and pushing again.
+The event workflow records push, same-repository pull request, issue, release, and manual-dispatch events. For pull requests originating from forks, tests still run but the journal-write step is skipped because GitHub restricts the write token for fork-triggered workflows. The workflow does not use `pull_request_target`. The event workflow uses bounded push retries instead of a single shared concurrency group. GitHub concurrency groups retain only one pending run per group, so a burst of events could otherwise replace an older pending run. Each workflow run is tagged in the journal with its unique run ID; rerunning the same workflow therefore does not append the same event twice. Push races are retried by fetching the latest `main`, regenerating the entry, and pushing again.
 
 ### Method 3 — GitHub Actions manual dispatch
 
