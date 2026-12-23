@@ -1,0 +1,153 @@
+name: Download and Archive ITPEC FE Exams
+
+on:
+  workflow_dispatch:
+    inputs:
+      include_originals:
+        description: Include original ZIP files alongside extracted files
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: itpec-fe-download
+  cancel-in-progress: false
+
+jobs:
+  download-extract-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade requests beautifulsoup4
+
+      - name: Download, extract and validate all FE exam archives
+        env:
+          INCLUDE_ORIGINALS: ${{ inputs.include_originals }}
+        run: |
+          cat > download_itpec_fe.py <<'PY'
+          from __future__ import annotations
+          import hashlib, json, os, re, shutil, sys, zipfile
+          from pathlib import Path
+          from urllib.parse import urljoin, urlparse
+          import requests
+          from bs4 import BeautifulSoup
+
+          BASE = "https://itpec.org/pastexamqa/fe.html"
+          ROOT = Path("itpec_fe_result")
+          ORIGINALS = ROOT / "original_archives"
+          EXTRACTED = ROOT / "extracted"
+          ROOT.mkdir(exist_ok=True)
+          ORIGINALS.mkdir(exist_ok=True)
+          EXTRACTED.mkdir(exist_ok=True)
+          session = requests.Session()
+          session.headers["User-Agent"] = "Mozilla/5.0 (compatible; ITPEC-FE-Archive/1.0)"
+          page = session.get(BASE, timeout=45)
+          page.raise_for_status()
+          page.encoding = page.apparent_encoding
+          soup = BeautifulSoup(page.text, "html.parser")
+
+          links = {}
+          for a in soup.find_all("a", href=True):
+              href = urljoin(BASE, a["href"].strip())
+              p = urlparse(href)
+              if p.scheme not in ("http", "https") or not p.path.lower().endswith(".zip"):
+                  continue
+              if "itpec.org" not in p.netloc.lower():
+                  continue
+              links[href] = a.get_text(" ", strip=True) or Path(p.path).name
+
+          if not links:
+              raise SystemExit("No ZIP links found on ITPEC FE page; refusing to create an empty archive.")
+
+          manifest = []
+          failures = []
+          for index, (url, label) in enumerate(sorted(links.items()), 1):
+              name = Path(urlparse(url).path).name
+              target = ORIGINALS / name
+              record = {"url": url, "label": label, "filename": name}
+              try:
+                  print(f"[{index}/{len(links)}] Downloading {url}", flush=True)
+                  with session.get(url, timeout=(30, 180), stream=True) as response:
+                      response.raise_for_status()
+                      with target.open("wb") as out:
+                          for chunk in response.iter_content(1024 * 1024):
+                              if chunk:
+                                  out.write(chunk)
+                  if not zipfile.is_zipfile(target):
+                      raise ValueError("Downloaded content is not a valid ZIP")
+                  digest = hashlib.sha256(target.read_bytes()).hexdigest()
+                  dest = EXTRACTED / re.sub(r"[^A-Za-z0-9._-]+", "_", target.stem)
+                  dest.mkdir(parents=True, exist_ok=True)
+                  with zipfile.ZipFile(target) as zf:
+                      bad = zf.testzip()
+                      if bad:
+                          raise ValueError(f"Corrupt ZIP member: {bad}")
+                      for member in zf.infolist():
+                          member_path = Path(member.filename)
+                          if member_path.is_absolute() or ".." in member_path.parts:
+                              raise ValueError(f"Unsafe archive path: {member.filename}")
+                      zf.extractall(dest)
+                      record["members"] = len(zf.infolist())
+                  record.update(status="success", size_bytes=target.stat().st_size, sha256=digest)
+              except Exception as exc:
+                  record.update(status="failed", error=str(exc))
+                  failures.append(record)
+                  print(f"ERROR: {name}: {exc}", file=sys.stderr, flush=True)
+              manifest.append(record)
+
+          (ROOT / "MANIFEST.json").write_text(json.dumps({
+              "source": BASE, "discovered_archives": len(links),
+              "successful": sum(x["status"] == "success" for x in manifest),
+              "failed": len(failures), "archives": manifest
+          }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+          (ROOT / "MANIFEST.tsv").write_text(
+              "filename\tstatus\tmembers\tsize_bytes\tsha256\terror\n" +
+              "".join("\t".join(str(x.get(k, "")) for k in
+                  ("filename","status","members","size_bytes","sha256","error")) + "\n"
+                  for x in manifest), encoding="utf-8"
+          )
+          if not any(x["status"] == "success" for x in manifest):
+              raise SystemExit("All downloads failed; no archive will be produced.")
+
+          include_originals = os.getenv("INCLUDE_ORIGINALS", "true").lower() == "true"
+          if not include_originals:
+              shutil.rmtree(ORIGINALS)
+          output = Path("ITPEC_FE_All_Exams.zip")
+          with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              for file in sorted(ROOT.rglob("*")):
+                  if file.is_file():
+                      zf.write(file, file.relative_to(ROOT.parent))
+          with zipfile.ZipFile(output) as zf:
+              bad = zf.testzip()
+              if bad:
+                  raise SystemExit(f"Final archive validation failed: {bad}")
+          print(f"Discovered: {len(links)}; succeeded: {len(links)-len(failures)}; failed: {len(failures)}")
+          print(f"Created {output} ({output.stat().st_size} bytes)")
+          if failures:
+              print("Some downloads failed; see MANIFEST.json. Failing workflow so incomplete run is visible.")
+              raise SystemExit(1)
+          PY
+          python download_itpec_fe.py
+
+      - name: Upload archive and manifest
+        if: always() && hashFiles('ITPEC_FE_All_Exams.zip') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ITPEC_FE_All_Exams
+          path: |
+            ITPEC_FE_All_Exams.zip
+            itpec_fe_result/MANIFEST.json
+            itpec_fe_result/MANIFEST.tsv
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
