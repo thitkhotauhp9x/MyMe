@@ -70,8 +70,10 @@ def parse_srcset(value: str) -> list[str]:
 
 
 def css_urls(value: str) -> list[str]:
-    pattern = r"""url\(\s*(['"]?)(.*?)\1\s*\)"""
-    return [match.strip(" \"'") for match in re.findall(pattern, value or "", re.I)]
+    """Extract URL payloads from CSS url(...) expressions."""
+    pattern = r"""url\(\s*(?:['"])?(.*?)(?:['"])?\s*\)"""
+    found = re.findall(pattern, value or "", re.I)
+    return [url.strip().strip("\\"'") for url in found if url.strip()]
 
 
 def collect_candidates(soup: BeautifulSoup, page_url: str) -> list[tuple[str, str]]:
