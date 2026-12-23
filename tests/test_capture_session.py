@@ -1,4 +1,8 @@
 import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -12,33 +16,70 @@ SPEC.loader.exec_module(capture_session)
 
 
 class CaptureSessionTests(unittest.TestCase):
-    def test_render_formats_session_summary(self):
-        now = datetime(2026, 12, 23, 15, 30, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
-        rendered = capture_session.render({
+    def setUp(self):
+        self.now = datetime(2026, 12, 23, 15, 30, tzinfo=ZoneInfo("Asia/Ho_Chi_Minh"))
+        self.payload = {
             "title": "MyMe v2",
-            "objective": "Add session capture",
+            "summary": "Implement summary-only session capture.",
             "project": "thitkhotauhp9x/MyMe",
-            "actions": ["Added JSON capture CLI"],
-            "outcome": ["Unit tests pass"],
-            "next_steps": ["Configure authorized handoff"],
-        }, now=now)
+            "topics": ["privacy", "session journal"],
+            "decisions": ["Store summaries, not transcripts."],
+            "outcome": ["CLI implemented."],
+            "next_steps": ["Configure authorized handoff."],
+            "evidence": ["https://github.com/thitkhotauhp9x/MyMe"],
+        }
+
+    def test_render_formats_summary_only_entry(self):
+        rendered = capture_session.render(self.payload, now=self.now)
         self.assertIn("15:30:00", rendered)
         self.assertIn("MyMe v2", rendered)
-        self.assertIn("Added JSON capture CLI", rendered)
-        self.assertIn("Configure authorized handoff", rendered)
+        self.assertIn("**Summary:**", rendered)
+        self.assertIn("Store summaries, not transcripts.", rendered)
+        self.assertIn("Storage mode:** summary only", rendered)
+        self.assertNotIn("transcript content", rendered)
 
     def test_redacts_common_secrets(self):
-        value = capture_session.safe("api_key=abc123 ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456")
-        self.assertNotIn("abc123", value)
-        self.assertNotIn("ghp_", value)
-        self.assertIn("[REDACTED]", value)
+        payload = {"summary": "Use api_key=abc123 and ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"}
+        rendered = capture_session.render(payload, now=self.now)
+        self.assertNotIn("abc123", rendered)
+        self.assertNotIn("ghp_", rendered)
+        self.assertIn("[REDACTED]", rendered)
 
-    def test_rejects_unknown_fields(self):
+    def test_rejects_full_transcript_or_unknown_fields(self):
+        with self.assertRaisesRegex(ValueError, "full transcripts are not accepted"):
+            capture_session.render({"summary": "ok", "transcript": "private chat"})
         with self.assertRaises(ValueError):
-            capture_session.render({"transcript": "entire private conversation"})
+            capture_session.render({"transcript": "private chat"})
 
-    def test_rejects_or_limits_unbounded_text(self):
-        self.assertLessEqual(len(capture_session.safe("x" * 5000)), 1200)
+    def test_requires_nonempty_summary(self):
+        with self.assertRaisesRegex(ValueError, "summary.*required"):
+            capture_session.render({"summary": "  "})
+
+    def test_rejects_wrong_field_types(self):
+        with self.assertRaisesRegex(ValueError, "must be a string"):
+            capture_session.render({"summary": ["not", "a", "string"]})
+        with self.assertRaisesRegex(ValueError, "JSON array of strings"):
+            capture_session.render({"summary": "ok", "topics": "not-an-array"})
+
+    def test_limits_list_size_and_item_length(self):
+        with self.assertRaisesRegex(ValueError, "at most"):
+            capture_session.render({"summary": "ok", "topics": ["x"] * 9})
+        rendered = capture_session.render({"summary": "ok", "topics": ["x" * 500]})
+        self.assertLessEqual(len("x" * 500), 500)
+        self.assertNotIn("x" * 301, rendered)
+
+    def test_cli_dry_run_does_not_write(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            input_file = root / "session.json"
+            input_file.write_text(json.dumps({"summary": "dry run"}), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(MODULE), str(input_file), "--root", str(root), "--dry-run"],
+                check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("dry run", result.stdout)
+            self.assertFalse((root / "journal").exists())
 
 
 if __name__ == "__main__":
