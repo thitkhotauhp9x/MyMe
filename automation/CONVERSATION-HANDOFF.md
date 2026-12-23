@@ -48,6 +48,10 @@ python scripts/capture_session.py session.json --root .
 
 The CLI uses a deterministic content fingerprint to skip duplicate summaries for the same day.
 
+### GitHub event writer reliability
+
+The event workflow uses bounded push retries instead of a single shared concurrency group. GitHub concurrency groups retain only one pending run per group, so a burst of events could otherwise replace an older pending run. Each workflow run is tagged in the journal with its unique run ID; rerunning the same workflow therefore does not append the same event twice. Push races are retried by fetching the latest `main`, regenerating the entry, and pushing again.
+
 ### Method 3 — GitHub Actions manual dispatch
 
 Use the `MyMe Activity Journal` workflow and enter a short summary. This remains a fallback when a direct GitHub integration is not available.
