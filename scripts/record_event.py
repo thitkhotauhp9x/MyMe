@@ -92,7 +92,7 @@ def append_entry(path: Path, entry: list[str], marker: str = "") -> bool:
     if marker and path.exists() and marker in path.read_text(encoding="utf-8"):
         return False
     with path.open("a", encoding="utf-8") as handle:
-        handle.write("\\n".join(entry) + "\\n")
+        handle.write("\n".join(entry) + "\n")
     return True
 
 
@@ -121,8 +121,9 @@ def main() -> None:
         "- **Verification evidence:** GitHub Actions run linked above.",
         "- **Confidence:** observed (GitHub event payload).",
     ]
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write("\n".join(entry) + "\n")
+    appended = append_entry(path, entry, marker)
+    if not appended:
+        print(f"Event {RUN_ID} already recorded; skipping duplicate.")
 
 
 if __name__ == "__main__":
