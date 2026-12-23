@@ -33,8 +33,11 @@ def read_event() -> dict:
 
 
 def clean(value: str, limit: int = 500) -> str:
-    # Prevent multiline log injection and keep entries compact.
-    return " ".join(value.replace("\x00", "").split())[:limit]
+    # Prevent multiline log injection, redact common credentials, and keep entries compact.
+    text = " ".join(value.replace("\x00", "").split())
+    for pattern in SECRET_PATTERNS:
+        text = pattern.sub("[REDACTED]", text)
+    return text[:limit]
 
 
 def describe(event: dict) -> tuple[str, list[str]]:
