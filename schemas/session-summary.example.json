@@ -1,0 +1,12 @@
+{
+  "title": "Session title",
+  "objective": "What the session aimed to accomplish",
+  "project": "owner/repository or project name",
+  "source": "ChatGPT session",
+  "actions": ["Action actually performed", "Another verified action"],
+  "outcome": ["Observed result, or explicitly state not verified"],
+  "decisions": ["Decision and rationale"],
+  "next_steps": ["Next concrete action"],
+  "evidence": ["GitHub URL, commit SHA, test result, or file reference"],
+  "confidence": "observed | user-reported | inferred | unverified"
+}
