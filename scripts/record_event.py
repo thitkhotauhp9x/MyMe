@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -16,6 +17,12 @@ EVENT_PATH = os.environ.get("EVENT_PATH", "")
 REPOSITORY = os.environ.get("REPOSITORY", "unknown")
 RUN_URL = os.environ.get("RUN_URL", "")
 RUN_ID = os.environ.get("RUN_ID", "")
+SECRET_PATTERNS = (
+    re.compile(r"(?i)\\b(api[_-]?key|access[_-]?token|refresh[_-]?token|password|client[_-]?secret)\\s*[:=]\\s*[^\\s,;]+"),
+    re.compile(r"\\bgh[pousr]_[A-Za-z0-9_]{20,}\\b"),
+    re.compile(r"\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"),
+    re.compile(r"\\bsk-[A-Za-z0-9_-]{20,}\\b"),
+)
 
 
 def read_event() -> dict:
