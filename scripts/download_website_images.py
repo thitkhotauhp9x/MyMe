@@ -16,6 +16,8 @@ from urllib.parse import unquote, urljoin, urlparse, urlunparse
 
 import requests
 from bs4 import BeautifulSoup
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import sync_playwright
 
 MAX_RESPONSE_BYTES = 25 * 1024 * 1024
 REQUEST_TIMEOUT = (10, 30)
@@ -146,16 +148,55 @@ def main() -> int:
         raise SystemExit("MAX_IMAGES must be between 1 and 1000.")
 
     page_url = validate_public_http_url(raw_url)
-    response = session.get(page_url, timeout=REQUEST_TIMEOUT, allow_redirects=True)
-    response.raise_for_status()
-    final_url = validate_public_http_url(response.url)
-    page_host = (urlparse(final_url).hostname or "").lower().rstrip(".")
-    content_type = response.headers.get("Content-Type", "").lower()
-    if "html" not in content_type and not response.text.lstrip().lower().startswith(("<!doctype html", "<html")):
-        raise SystemExit(f"URL did not return an HTML page (Content-Type: {content_type or 'unknown'}).")
+    image_responses: list[str] = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        context = browser.new_context(user_agent=USER_AGENT, viewport={"width": 1440, "height": 1000})
+        page = context.new_page()
+        page.on("response", lambda response: image_responses.append(response.url)
+                if response.request.resource_type == "image" and response.status < 400 else None)
+        try:
+            navigation = page.goto(page_url, wait_until="domcontentloaded", timeout=60000)
+            if navigation is None:
+                raise SystemExit("Navigation did not return a document.")
+            final_url = validate_public_http_url(page.url)
+            try:
+                page.wait_for_load_state("networkidle", timeout=20000)
+            except PlaywrightTimeoutError:
+                print("Network did not become idle; continuing after bounded wait.", flush=True)
+            previous_height = 0
+            stable_rounds = 0
+            for _ in range(40):
+                height = page.evaluate("document.documentElement.scrollHeight")
+                stable_rounds = stable_rounds + 1 if height == previous_height else 0
+                previous_height = height
+                page.evaluate("window.scrollBy(0, Math.max(window.innerHeight * 0.8, 500))")
+                page.wait_for_timeout(1000)
+                if stable_rounds >= 3:
+                    break
+            page.evaluate("window.scrollTo(0, 0)")
+            page.evaluate("""async () => {
+                const imgs = Array.from(document.images);
+                await Promise.race([
+                    Promise.all(imgs.map(img => img.complete ? Promise.resolve() :
+                        new Promise(resolve => {
+                            img.addEventListener('load', resolve, {once:true});
+                            img.addEventListener('error', resolve, {once:true});
+                        }))),
+                    new Promise(resolve => setTimeout(resolve, 15000))
+                ]);
+            }""")
+            page.wait_for_timeout(5000)
+            html = page.content()
+            title = page.title()
+        finally:
+            context.close()
+            browser.close()
 
-    soup = BeautifulSoup(response.text, "html.parser")
+    page_host = (urlparse(final_url).hostname or "").lower().rstrip(".")
+    soup = BeautifulSoup(html, "html.parser")
     candidates = collect_candidates(soup, final_url)
+    candidates.extend((normalize_url(url), "network-image") for url in image_responses)
     candidates = [(url, source) for url, source in candidates if host_allowed(url, page_host, include_subdomains)]
     if not candidates:
         raise SystemExit("No eligible image URLs found. JavaScript-rendered images may not be present in the HTML.")
@@ -208,7 +249,8 @@ def main() -> int:
     downloaded = sum(item["status"] == "downloaded" for item in records)
     manifest = {
         "page_url": final_url,
-        "page_title": soup.title.get_text(" ", strip=True) if soup.title else "",
+        "page_title": title or (soup.title.get_text(" ", strip=True) if soup.title else ""),
+        "rendering": {"browser": "Chromium", "max_scroll_passes": 40, "final_wait_seconds": 5},
         "discovered_images": len(candidates),
         "processed_images": len(records),
         "downloaded": downloaded,
