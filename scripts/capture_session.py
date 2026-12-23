@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
-"""Append a concise, summary-only ChatGPT session record to the MyMe journal.
-
-The input must be a small JSON object. Full transcripts and arbitrary fields are
-rejected. This tool does not connect to or read ChatGPT conversation history.
-"""
+"""Append concise, idempotent, summary-only ChatGPT session records to MyMe."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from typing import Any
+from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 MAX_INPUT_BYTES = 16_384
@@ -48,14 +45,17 @@ def clean_list(value: Any, *, field: str) -> list[str]:
         raise ValueError(f"'{field}' must be a JSON array of strings.")
     if len(value) > MAX_LIST_ITEMS:
         raise ValueError(f"'{field}' may contain at most {MAX_LIST_ITEMS} items.")
-    return [
-        clean_text(item, field=field, limit=MAX_ITEM_CHARS)
-        for item in value
-        if isinstance(item, str) and item.strip()
-    ]
+    result = []
+    for item in value:
+        if not isinstance(item, str):
+            raise ValueError(f"Every item in '{field}' must be a string.")
+        cleaned = clean_text(item, field=field, limit=MAX_ITEM_CHARS)
+        if cleaned:
+            result.append(cleaned)
+    return result
 
 
-def render(payload: dict[str, Any], now: datetime | None = None) -> str:
+def normalize(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("The JSON root must be an object.")
     unknown = set(payload) - ALLOWED_FIELDS
@@ -64,40 +64,72 @@ def render(payload: dict[str, Any], now: datetime | None = None) -> str:
             "Unsupported field(s): " + ", ".join(sorted(unknown))
             + ". MyMe stores summaries only; full transcripts are not accepted."
         )
-    summary = clean_text(
-        payload.get("summary", ""),
-        field="summary",
-        limit=MAX_SUMMARY_CHARS,
-    )
+    summary = clean_text(payload.get("summary", ""), field="summary", limit=MAX_SUMMARY_CHARS)
     if not summary:
         raise ValueError("'summary' is required and cannot be empty.")
+    result: dict[str, Any] = {
+        "title": clean_text(payload.get("title", "ChatGPT session"), field="title", limit=120) or "ChatGPT session",
+        "summary": summary,
+        "project": clean_text(payload.get("project", ""), field="project", limit=200),
+        "topics": clean_list(payload.get("topics"), field="topics"),
+        "decisions": clean_list(payload.get("decisions"), field="decisions"),
+        "outcome": clean_list(payload.get("outcome"), field="outcome"),
+        "next_steps": clean_list(payload.get("next_steps"), field="next_steps"),
+        "evidence": clean_list(payload.get("evidence"), field="evidence"),
+        "confidence": clean_text(payload.get("confidence", "summary supplied in conversation"), field="confidence", limit=160),
+    }
+    return result
 
+
+def fingerprint(payload: dict[str, Any]) -> str:
+    normalized = normalize(payload)
+    canonical = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:20]
+
+
+def render(payload: dict[str, Any], now: datetime | None = None) -> str:
+    data = normalize(payload)
+    marker = fingerprint(data)
     timestamp = now or datetime.now(TZ)
-    title = clean_text(payload.get("title", "ChatGPT session"), field="title", limit=120)
     lines = [
-        f"## {timestamp:%H:%M:%S} — {title or 'ChatGPT session'}",
-        f"- **Summary:** {summary}",
+        f"<!-- myme-session:{marker} -->",
+        f"## {timestamp:%H:%M:%S} — {data['title']}",
+        f"- **Summary:** {data['summary']}",
     ]
-    project = payload.get("project")
-    if project:
-        lines.append(f"- **Project:** {clean_text(project, field='project', limit=200)}")
+    if data["project"]:
+        lines.append(f"- **Project:** {data['project']}")
     for field, label in (
-        ("topics", "Topics"),
-        ("decisions", "Decisions"),
-        ("outcome", "Outcome"),
-        ("next_steps", "Next steps"),
+        ("topics", "Topics"), ("decisions", "Decisions"),
+        ("outcome", "Outcome"), ("next_steps", "Next steps"),
         ("evidence", "Evidence"),
     ):
-        items = clean_list(payload.get(field), field=field)
-        if items:
+        if data[field]:
             lines.append(f"- **{label}:**")
-            lines.extend(f"  - {item}" for item in items)
-    confidence = payload.get("confidence", "summary supplied in conversation")
-    lines.append(
-        f"- **Confidence:** {clean_text(confidence, field='confidence', limit=160)}"
-    )
-    lines.append("- **Storage mode:** summary only; no transcript stored.")
+            lines.extend(f"  - {item}" for item in data[field])
+    lines.extend([
+        f"- **Confidence:** {data['confidence']}",
+        "- **Storage mode:** summary only; no transcript stored.",
+    ])
     return "\n".join(lines) + "\n"
+
+
+def append_entry(root: Path, payload: dict[str, Any], now: datetime | None = None) -> tuple[Path, bool]:
+    timestamp = now or datetime.now(TZ)
+    entry = render(payload, now=timestamp)
+    marker = entry.splitlines()[0]
+    target = root / "journal" / timestamp.strftime("%Y") / timestamp.strftime("%m") / f"{timestamp:%Y-%m-%d}.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        target.write_text(
+            f"# {timestamp:%Y-%m-%d} — Daily Activity Log\n\nTimezone: Asia/Ho_Chi_Minh\n",
+            encoding="utf-8",
+        )
+    existing = target.read_text(encoding="utf-8")
+    if marker in existing:
+        return target, False
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write("\n" + entry)
+    return target, True
 
 
 def main() -> int:
@@ -114,21 +146,11 @@ def main() -> int:
         if args.dry_run:
             sys.stdout.write(entry)
             return 0
-        now = datetime.now(TZ)
-        target = (
-            args.root / "journal" / now.strftime("%Y")
-            / now.strftime("%m") / f"{now:%Y-%m-%d}.md"
-        )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.exists():
-            target.write_text(
-                f"# {now:%Y-%m-%d} — Daily Activity Log\n\n"
-                "Timezone: Asia/Ho_Chi_Minh\n",
-                encoding="utf-8",
-            )
-        with target.open("a", encoding="utf-8") as handle:
-            handle.write("\n" + entry)
-        print(f"Appended summary-only entry to {target}")
+        target, created = append_entry(args.root, payload)
+        if created:
+            print(f"Appended summary-only entry to {target}")
+        else:
+            print(f"Duplicate summary skipped; already present in {target}")
         return 0
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
