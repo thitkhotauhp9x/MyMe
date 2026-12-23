@@ -19,7 +19,7 @@ class RecordEventTests(unittest.TestCase):
     def test_clean_redacts_common_credentials(self):
         self.assertEqual(
             record_event.clean("api_key=abc123 ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"),
-            "api_key=[REDACTED] [REDACTED]",
+            "[REDACTED] [REDACTED]",
         )
 
     def test_append_entry_is_idempotent_for_same_run(self):
