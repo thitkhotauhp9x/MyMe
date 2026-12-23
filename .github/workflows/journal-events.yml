@@ -31,7 +31,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: myme-journal-${{ github.event_name }}-${{ github.ref }}
+  group: myme-journal-main
   cancel-in-progress: false
 
 jobs:
@@ -75,4 +75,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add journal/
           git commit -m "journal: record ${{ github.event_name }} event"
+          git fetch origin main
+          git rebase origin/main
           git push origin HEAD:main
