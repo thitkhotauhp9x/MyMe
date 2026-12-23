@@ -86,14 +86,6 @@ def describe(event: dict) -> tuple[str, list[str]]:
             f"- **Release URL:** {clean(release.get('html_url', ''))}",
         ]
         return "Release activity recorded", details
-    if EVENT_NAME == "workflow_run":
-        run = event.get("workflow_run", {})
-        details += [
-            f"- **Workflow:** {clean(run.get('name', ''))}",
-            f"- **Conclusion:** {clean(run.get('conclusion', ''))}",
-            f"- **Run URL:** {clean(run.get('html_url', ''))}",
-        ]
-        return "GitHub Actions workflow completed", details
     return f"GitHub {EVENT_NAME} activity recorded", details + [f"- **Action:** {action}"]
 
 
