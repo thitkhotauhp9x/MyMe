@@ -8,7 +8,7 @@ Run the **Download Website Images** workflow to render one webpage with Chromium
 2. Select **Run workflow** and enter the full page URL.
 3. Set the maximum image count (default 300; maximum 1000).
 4. Set the minimum width and height (default 64 px) to filter icons and tiny assets.
-5. Enable subdomains only when appropriate. For a separate CDN, enter its exact hostname in allowed_image_hosts (comma-separated).
+5. Enable subdomains only when appropriate. For the supplied gallery, `i.postimg.cc` is pre-filled in allowed_image_hosts because its images are hosted on Postimages. For other CDNs, add each exact hostname (comma-separated).
 6. Download the website-images artifact from the completed run.
 
 The ZIP contains images/ and manifest.json. The manifest records discovery source, dimensions when Pillow can decode the format, content hashes, skipped assets, failures, and totals.
@@ -20,7 +20,7 @@ The ZIP contains images/ and manifest.json. The manifest records discovery sourc
 - Selects the highest declared srcset resolution instead of downloading every size.
 - Skips common placeholder/spacer assets, favicons, and images below the configured minimum dimensions.
 - Uses Playwright's request context for downloads and sends the page Referer.
-- Allows exact CDN hostnames through an explicit allowlist; same-host remains the default.
+- Allows exact CDN hostnames through an explicit allowlist; `i.postimg.cc` is pre-approved in this workflow for the supplied gallery, while other sites remain same-host by default.
 - Fails the workflow when no qualifying content image was downloaded, even if a ZIP could otherwise be created.
 
 ## Scope and safety
