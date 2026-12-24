@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "scripts/download_website_images.py"
+      - "scripts/images_pdf_epub.py"
       - "tests/test_website_image_downloader.py"
       - "tests/test_images_pdf_epub.py"
       - ".github/workflows/download-website-images.yml"
