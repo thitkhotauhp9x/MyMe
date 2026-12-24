@@ -51,7 +51,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install test dependencies
-        run: python -m pip install --disable-pip-version-check beautifulsoup4 playwright pillow
+        run: python -m pip install --disable-pip-version-check beautifulsoup4 playwright pillow reportlab pymupdf
       - name: Compile and test downloader
         run: |
           python -m py_compile scripts/download_website_images.py
@@ -85,7 +85,7 @@ jobs:
         run: python scripts/download_website_images.py
       - name: Install PDF and EPUB conversion dependencies
         if: inputs.export_epub
-        run: python -m pip install --disable-pip-version-check reportlab pymupdf cairosvg
+        run: python -m pip install --disable-pip-version-check cairosvg
       - name: Export images to PDF and fixed-layout EPUB
         if: inputs.export_epub
         run: python scripts/images_pdf_epub.py --input-dir output/images --pdf output/website-images.pdf --epub output/website-images.epub --title "Website Images"
