@@ -27,9 +27,9 @@ on:
         default: false
         type: boolean
       allowed_image_hosts:
-        description: "Optional comma-separated exact CDN hostnames"
+        description: "Comma-separated exact CDN hostnames (Postimages CDN is pre-approved for this test page)"
         required: false
-        default: ""
+        default: "i.postimg.cc"
         type: string
 permissions:
   contents: read
