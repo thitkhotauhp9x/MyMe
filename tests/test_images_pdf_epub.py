@@ -53,7 +53,7 @@ class ImagesPdfEpubTests(unittest.TestCase):
             self.assertEqual(args[-1], str(pdf_path.resolve()))
             self.assertTrue(pdf_path.exists())
 
-    def test_pdf_to_epub_uses_calibre_image_engine(self):
+    def test_pdf_to_epub_uses_calibre_pdftohtml_engine(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             bin_dir = root / "bin"
@@ -79,7 +79,7 @@ class ImagesPdfEpubTests(unittest.TestCase):
             args = log.read_text(encoding="utf-8").splitlines()
             self.assertEqual(args[0], str(pdf_path.resolve()))
             self.assertEqual(args[1], str(epub_path.resolve()))
-            self.assertEqual(args[args.index("--pdf-engine") + 1], "images")
+            self.assertEqual(args[args.index("--pdf-engine") + 1], "pdftohtml")
             self.assertEqual(args[args.index("--epub-version") + 1], "3")
             self.assertEqual(args[args.index("--title") + 1], "Test Gallery")
             with zipfile.ZipFile(epub_path) as epub:
