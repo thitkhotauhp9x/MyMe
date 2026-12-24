@@ -1,0 +1,137 @@
+name: Offline Beauty Filter
+
+on:
+  pull_request:
+    paths:
+      - "tools/offline-beauty-filter/**"
+      - ".github/workflows/offline-beauty-filter.yml"
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: "Direct HTTPS download URL for the source video"
+        required: true
+        type: string
+      strength:
+        description: "Beauty intensity (0.0–1.5)"
+        required: false
+        default: "1.0"
+        type: string
+      detect_every:
+        description: "Refresh face detection every N frames"
+        required: false
+        default: "12"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-beauty-filter-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/offline-beauty-filter/requirements.txt
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/offline-beauty-filter/requirements.txt
+      - name: Compile and run tests
+        run: |
+          python -m py_compile tools/offline-beauty-filter/beauty_filter.py
+          python -m unittest discover -s tools/offline-beauty-filter/tests -v
+          python tools/offline-beauty-filter/beauty_filter.py --help
+
+  process-video:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/offline-beauty-filter/requirements.txt
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+      - name: Install Python dependencies
+        run: python -m pip install -r tools/offline-beauty-filter/requirements.txt
+      - name: Download source video (HTTPS only, size limited)
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          import requests
+          url = os.environ["VIDEO_URL"].strip()
+          parsed = urlparse(url)
+          if parsed.scheme != "https" or not parsed.hostname:
+              raise SystemExit("video_url must be a direct HTTPS URL")
+          target = "input/source-video"
+          total = 0
+          with requests.get(url, stream=True, timeout=(30, 180)) as response:
+              response.raise_for_status()
+              with open(target, "wb") as output:
+                  for chunk in response.iter_content(1024 * 1024):
+                      if not chunk:
+                          continue
+                      total += len(chunk)
+                      if total > 500 * 1024 * 1024:
+                          raise SystemExit("Video exceeds the 500 MiB safety limit")
+                      output.write(chunk)
+          if total == 0:
+              raise SystemExit("Downloaded video is empty")
+          print(f"Downloaded {total} bytes")
+          PY
+      - name: Validate input video
+        run: ffprobe -v error -show_entries format=duration:stream=codec_type,width,height -of json input/source-video
+      - name: Run beauty filter
+        env:
+          STRENGTH: ${{ inputs.strength }}
+          DETECT_EVERY: ${{ inputs.detect_every }}
+        run: |
+          python tools/offline-beauty-filter/beauty_filter.py input/source-video output/beauty-filtered.mp4 \
+            --strength "$STRENGTH" --detect-every "$DETECT_EVERY"
+      - name: Validate output video and audio
+        run: |
+          test -s output/beauty-filtered.mp4
+          ffprobe -v error -show_entries format=duration:stream=codec_type,width,height -of json output/beauty-filtered.mp4
+          python - <<'PY'
+          import json, subprocess
+          def probe(path):
+              raw = subprocess.check_output([
+                  "ffprobe", "-v", "error", "-show_entries",
+                  "format=duration:stream=codec_type,width,height", "-of", "json", path
+              ])
+              return json.loads(raw)
+          source, output = probe("input/source-video"), probe("output/beauty-filtered.mp4")
+          source_video = next(s for s in source["streams"] if s["codec_type"] == "video")
+          output_video = next(s for s in output["streams"] if s["codec_type"] == "video")
+          assert (source_video["width"], source_video["height"]) == (output_video["width"], output_video["height"])
+          source_audio = any(s["codec_type"] == "audio" for s in source["streams"])
+          output_audio = any(s["codec_type"] == "audio" for s in output["streams"])
+          assert not source_audio or output_audio, "Original audio stream was not preserved"
+          print("PASS: output exists, dimensions match, audio presence preserved")
+          PY
+      - name: Upload processed video
+        uses: actions/upload-artifact@v7
+        with:
+          name: beauty-filtered-video
+          path: output/beauty-filtered.mp4
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
