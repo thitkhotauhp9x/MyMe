@@ -77,7 +77,7 @@ jobs:
           else
             convert "$RUNNER_TEMP/epub-smoke-test.ppm" -density 96 "$RUNNER_TEMP/epub-smoke-test.pdf"
           fi
-          ebook-convert "$RUNNER_TEMP/epub-smoke-test.pdf" "$RUNNER_TEMP/epub-smoke-test.epub" --pdf-engine images --epub-version 3
+          ebook-convert "$RUNNER_TEMP/epub-smoke-test.pdf" "$RUNNER_TEMP/epub-smoke-test.epub" --pdf-engine pdftohtml --epub-version 3
           test -s "$RUNNER_TEMP/epub-smoke-test.pdf"
           test -s "$RUNNER_TEMP/epub-smoke-test.epub"
   download-images:
