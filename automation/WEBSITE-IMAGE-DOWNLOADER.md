@@ -14,7 +14,7 @@ Run the **Download Website Images** workflow to render one webpage with Chromium
 
 The artifact contains `website-images.zip` and `manifest.json`. When `export_epub` is enabled, it also contains `website-images.pdf` and `website-images.epub`.
 
-ImageMagick places downloaded images in natural filename order in the PDF. calibre is invoked with `--pdf-engine images`, so each PDF page is represented as a page image in the EPUB; text is not OCR'd, selectable, or reflowable. This preserves the page artwork, but calibre does not guarantee formal EPUB 3 fixed-layout (`pre-paginated`) metadata. The PDF is retained as an intermediate and as a separate artifact.
+ImageMagick places downloaded images in natural filename order in the PDF. calibre is invoked with `--pdf-engine pdftohtml`, a supported PDF input engine. It extracts text and images into EPUB content; the layout can reflow and is not guaranteed to match the original page geometry. This pipeline therefore does not produce a formal fixed-layout (`pre-paginated`) EPUB. The PDF is retained as an intermediate and as a separate artifact.
 
 ## v2 improvements
 
@@ -25,7 +25,7 @@ ImageMagick places downloaded images in natural filename order in the PDF. calib
 - Uses Playwright's request context for downloads and sends the page Referer.
 - Allows exact CDN hostnames through an explicit allowlist; `i.postimg.cc` is pre-approved in this workflow for the supplied gallery, while other sites remain same-host by default.
 - Fails the workflow when no qualifying content image was downloaded, even if a ZIP could otherwise be created.
-- Optional `export_epub` uses ImageMagick (`magick`, or `convert` on ImageMagick 6) to combine images in natural filename order into a multipage PDF, then calibre (`ebook-convert --pdf-engine images --epub-version 3`) to create an image-based EPUB. The workflow validates the generated PDF/EPUB files and the EPUB container. ImageMagick must be permitted to write PDF; the workflow adjusts the runner's ImageMagick policy to allow PDF writing only.
+- Optional `export_epub` uses ImageMagick (`magick`, or `convert` on ImageMagick 6) to combine images in natural filename order into a multipage PDF, then calibre (`ebook-convert --pdf-engine pdftohtml --epub-version 3`) to create an image-based EPUB. The workflow validates the generated PDF/EPUB files and the EPUB container. ImageMagick must be permitted to write PDF; the workflow adjusts the runner's ImageMagick policy to allow PDF writing only.
 
 ## Scope and safety
 
