@@ -9,12 +9,12 @@ Run the **Download Website Images** workflow to render one webpage with Chromium
 3. Set the maximum image count (default 300; maximum 1000).
 4. Set the minimum width and height (default 64 px) to filter icons and tiny assets.
 5. Enable subdomains only when appropriate. For the supplied gallery, `i.postimg.cc` is pre-filled in allowed_image_hosts because its images are hosted on Postimages. For other CDNs, add each exact hostname (comma-separated).
-6. Optionally enable **Export PDF and fixed-layout EPUB** (`export_epub`) to create a PDF from the downloaded images, then convert that PDF into an EPUB 3 book. The option is off by default.
+6. Optionally enable **Export PDF and image-based EPUB** (`export_epub`) to create a PDF from the downloaded images with ImageMagick, then convert that PDF into an EPUB 3 book with calibre. The option is off by default.
 7. Download the website-images artifact from the completed run.
 
 The artifact contains `website-images.zip` and `manifest.json`. When `export_epub` is enabled, it also contains `website-images.pdf` and `website-images.epub`.
 
-The PDF places each downloaded image on its own page in natural filename order, preserving its aspect ratio without cropping. The EPUB is fixed-layout (EPUB 3 pre-paginated): each PDF page becomes one full-page image, so the visual layout is preserved but text is not selectable or reflowable. The PDF is retained as an intermediate and as a separate artifact.
+ImageMagick places downloaded images in natural filename order in the PDF. calibre is invoked with `--pdf-engine images`, so each PDF page is represented as a page image in the EPUB; text is not OCR'd, selectable, or reflowable. This preserves the page artwork, but calibre does not guarantee formal EPUB 3 fixed-layout (`pre-paginated`) metadata. The PDF is retained as an intermediate and as a separate artifact.
 
 ## v2 improvements
 
@@ -25,7 +25,7 @@ The PDF places each downloaded image on its own page in natural filename order, 
 - Uses Playwright's request context for downloads and sends the page Referer.
 - Allows exact CDN hostnames through an explicit allowlist; `i.postimg.cc` is pre-approved in this workflow for the supplied gallery, while other sites remain same-host by default.
 - Fails the workflow when no qualifying content image was downloaded, even if a ZIP could otherwise be created.
-- Optional `export_epub` converts the downloaded image set to a multipage PDF and then to a fixed-layout EPUB 3 package. It verifies the page counts and EPUB archive structure; SVG images are rasterized during PDF creation.
+- Optional `export_epub` uses ImageMagick (`magick`, or `convert` on ImageMagick 6) to combine images in natural filename order into a multipage PDF, then calibre (`ebook-convert --pdf-engine images --epub-version 3`) to create an image-based EPUB. The workflow validates the generated PDF/EPUB files and the EPUB container. ImageMagick must be permitted to write PDF; the workflow adjusts the runner's ImageMagick policy to allow PDF writing only.
 
 ## Scope and safety
 
