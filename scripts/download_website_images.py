@@ -106,25 +106,65 @@ def main()->int:
             final_url=validate_public_http_url(page.url)
             try: page.wait_for_load_state("networkidle",timeout=20000)
             except PlaywrightTimeoutError: print("Network remained active; continuing with bounded lazy-load capture.",flush=True)
-            page.evaluate("() => { for (const img of document.images) { img.loading='eager'; img.setAttribute('fetchpriority','high'); } }")
-            previous,stable=-1,0
-            for _ in range(60):
-                height=page.evaluate("document.documentElement.scrollHeight")
-                stable=stable+1 if height==previous else 0; previous=height
-                page.evaluate("window.scrollBy(0,Math.max(window.innerHeight*0.85,600))")
-                page.wait_for_timeout(700)
-                if stable>=5: break
-            page.evaluate("window.scrollTo(0,0)"); page.wait_for_timeout(2500)
-            dom_images=page.evaluate("""() => {
+            # Capture image references repeatedly while traversing the whole document.
+            # Stable document height alone is not enough: lazy-loaded images may appear
+            # without changing the page height.
+            dom_images=[]
+            capture_js = """() => {
               const out=[], add=(url,source)=>{if(url)out.push({url,source});};
-              for(const img of document.images){
+              const attrs=['src','data-src','data-original','data-lazy-src','data-lazyload','data-url','data-echo','data-image','data-full','data-large_image','data-original-src'];
+              const sets=['srcset','data-srcset','data-lazy-srcset'];
+              for(const img of document.querySelectorAll('img')){
                 add(img.currentSrc,'dom:currentSrc');
-                for(const key of ['src','data-src','data-original','data-lazy-src','data-lazyload','data-url','data-echo'])add(img.getAttribute(key),'dom:'+key);
-                for(const key of ['srcset','data-srcset','data-lazy-srcset'])for(const part of (img.getAttribute(key)||'').split(','))add(part.trim().split(/\\s+/)[0],'dom:'+key);
+                for(const key of attrs)add(img.getAttribute(key),'dom:'+key);
+                for(const key of sets)for(const part of (img.getAttribute(key)||'').split(','))add(part.trim().split(/\s+/)[0],'dom:'+key);
               }
-              for(const el of document.querySelectorAll('*')){const bg=getComputedStyle(el).backgroundImage;if(bg&&bg!=='none')for(const m of bg.matchAll(/url\\(["']?(.*?)["']?\\)/g))add(m[1],'dom:computed-background');}
+              for(const el of document.querySelectorAll('source')){
+                add(el.getAttribute('src'),'dom:source-src');
+                for(const key of sets)for(const part of (el.getAttribute(key)||'').split(','))add(part.trim().split(/\s+/)[0],'dom:source-'+key);
+              }
+              for(const el of document.querySelectorAll('*')){
+                const bg=getComputedStyle(el).backgroundImage;
+                if(bg&&bg!=='none')for(const m of bg.matchAll(/url\(["']?(.*?)["']?\)/g))add(m[1],'dom:computed-background');
+              }
               return out;
-            }""")
+            }"""
+            previous_height=-1
+            previous_image_count=-1
+            stable=0
+            max_passes=180
+            for pass_no in range(max_passes):
+                page.evaluate("""() => {
+                  for (const img of document.images) {
+                    img.loading='eager';
+                    img.setAttribute('fetchpriority','high');
+                  }
+                }""")
+                dom_images.extend(page.evaluate(capture_js))
+                height,image_count=page.evaluate("""() => [
+                  document.documentElement.scrollHeight,
+                  document.querySelectorAll('img, picture source').length
+                ]""")
+                at_bottom=page.evaluate("() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 5")
+                if height==previous_height and image_count==previous_image_count and at_bottom:
+                    stable+=1
+                else:
+                    stable=0
+                previous_height,previous_image_count=height,image_count
+                page.evaluate("window.scrollBy(0,Math.max(window.innerHeight*0.8,500))")
+                page.wait_for_timeout(900)
+                if pass_no % 8 == 7:
+                    try: page.wait_for_load_state("networkidle",timeout=2500)
+                    except PlaywrightTimeoutError: pass
+                if stable>=12:
+                    break
+            # Revisit the page boundaries to trigger deferred intersection observers.
+            page.evaluate("window.scrollTo(0,0)")
+            page.wait_for_timeout(1200)
+            for _ in range(3):
+                page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
+                page.wait_for_timeout(1200)
+                dom_images.extend(page.evaluate(capture_js))
             html,title,status=page.content(),page.title(),response.status
         finally:
             context.close(); browser.close()
@@ -132,9 +172,16 @@ def main()->int:
     candidates=collect_candidates(BeautifulSoup(html,"html.parser"),final_url)
     candidates.extend((normalize_url(str(x["url"])),str(x["source"])) for x in dom_images if x.get("url"))
     candidates.extend((normalize_url(u),"network:response") for u in network_images)
+    candidate_hosts={}
+    for url,_source in candidates:
+        host=(urlparse(url).hostname or "").lower().rstrip(".")
+        if host: candidate_hosts[host]=candidate_hosts.get(host,0)+1
+    external_hosts={host for host in candidate_hosts if host!=page_host and not (include_subdomains and host.endswith("."+page_host))}
     unique={}
     for url,source in candidates:
         if host_allowed(url,page_host,include_subdomains,extra_hosts): unique.setdefault(url,source)
+    print(f"Candidate URLs: {len(set(url for url,_ in candidates))}; allowed URLs: {len(unique)}",flush=True)
+    print("External image hosts detected (add exact hostnames to allowed_image_hosts if trusted): "+", ".join(f"{h} ({candidate_hosts[h]})" for h in sorted(external_hosts)),flush=True)
     OUTPUT.mkdir(exist_ok=True); image_dir=OUTPUT/"images"; image_dir.mkdir(exist_ok=True)
     records=[]; hashes=set(); downloaded=0
     with sync_playwright() as pw:
@@ -176,7 +223,8 @@ def main()->int:
       "discovered_images":len(unique),"processed_images":len(records),"downloaded":downloaded,
       "duplicates":sum(x["status"]=="duplicate" for x in records),"skipped":sum(x["status"]=="skipped" for x in records),
       "failed":sum(x["status"]=="failed" for x in records),"max_images":max_images,"minimum_dimension_px":min_dimension,
-      "allowed_extra_hosts":sorted(extra_hosts),"records":records}
+      "allowed_extra_hosts":sorted(extra_hosts),"candidate_host_counts":dict(sorted(candidate_hosts.items())),
+      "external_hosts_detected":sorted(external_hosts),"external_candidate_count":sum(candidate_hosts[h] for h in external_hosts),"records":records}
     (OUTPUT/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
     archive=OUTPUT/"website-images.zip"
     with zipfile.ZipFile(archive,"w",compression=zipfile.ZIP_DEFLATED,compresslevel=6) as zf:
