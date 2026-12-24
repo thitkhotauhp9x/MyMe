@@ -3,7 +3,9 @@ on:
   pull_request:
     paths:
       - "scripts/download_website_images.py"
+      - "scripts/images_pdf_epub.py"
       - "tests/test_website_image_downloader.py"
+      - "tests/test_images_pdf_epub.py"
       - ".github/workflows/download-website-images.yml"
   workflow_dispatch:
     inputs:
@@ -31,6 +33,11 @@ on:
         required: false
         default: "i.postimg.cc"
         type: string
+      export_epub:
+        description: "Also export downloaded images as PDF and image-based EPUB using ImageMagick and calibre"
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -46,15 +53,37 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install test dependencies
-        run: python -m pip install --disable-pip-version-check beautifulsoup4 playwright pillow
+        run: python -m pip install --disable-pip-version-check requests beautifulsoup4 playwright pillow
       - name: Compile and test downloader
         run: |
-          python -m py_compile scripts/download_website_images.py
-          python -m unittest discover -s tests -p 'test_website_image_downloader.py' -v
+          python -m py_compile scripts/download_website_images.py scripts/images_pdf_epub.py
+          python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Install conversion tools and smoke-test PDF to EPUB
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y imagemagick calibre ghostscript
+          if command -v magick >/dev/null 2>&1; then magick -version; else convert -version; fi
+          ebook-convert --version
+          for policy_file in /etc/ImageMagick-7/policy.xml /etc/ImageMagick/policy.xml /etc/ImageMagick-6/policy.xml; do
+            if [ -f "$policy_file" ]; then
+              sudo sed -i '/pattern="PDF"/s/rights="none"/rights="write"/' "$policy_file"
+              echo "Updated ImageMagick PDF write policy: $policy_file"
+              break
+            fi
+          done
+          printf 'P3\n1 1\n255\n255 0 0\n' > "$RUNNER_TEMP/epub-smoke-test.ppm"
+          if command -v magick >/dev/null 2>&1; then
+            magick "$RUNNER_TEMP/epub-smoke-test.ppm" -density 96 "$RUNNER_TEMP/epub-smoke-test.pdf"
+          else
+            convert "$RUNNER_TEMP/epub-smoke-test.ppm" -density 96 "$RUNNER_TEMP/epub-smoke-test.pdf"
+          fi
+          ebook-convert "$RUNNER_TEMP/epub-smoke-test.pdf" "$RUNNER_TEMP/epub-smoke-test.epub" --pdf-engine pdftohtml --epub-version 3
+          test -s "$RUNNER_TEMP/epub-smoke-test.pdf"
+          test -s "$RUNNER_TEMP/epub-smoke-test.epub"
   download-images:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -62,14 +91,38 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install dependencies
+      - name: Install ImageMagick and calibre
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y imagemagick calibre ghostscript
+          if command -v magick >/dev/null 2>&1; then magick -version; else convert -version; fi
+          ebook-convert --version
+          # Ubuntu's ImageMagick package may disable PDF output by policy.
+          # Allow PDF writing only; this workflow never reads untrusted PDFs with ImageMagick.
+          for policy_file in /etc/ImageMagick-7/policy.xml /etc/ImageMagick/policy.xml /etc/ImageMagick-6/policy.xml; do
+            if [ -f "$policy_file" ]; then
+              sudo sed -i '/pattern="PDF"/s/rights="none"/rights="write"/' "$policy_file"
+              echo "Updated ImageMagick PDF write policy: $policy_file"
+              break
+            fi
+          done
+          printf 'P3\n1 1\n255\n255 0 0\n' > "$RUNNER_TEMP/epub-smoke-test.ppm"
+          if command -v magick >/dev/null 2>&1; then
+            magick "$RUNNER_TEMP/epub-smoke-test.ppm" -density 96 "$RUNNER_TEMP/epub-smoke-test.pdf"
+          else
+            convert "$RUNNER_TEMP/epub-smoke-test.ppm" -density 96 "$RUNNER_TEMP/epub-smoke-test.pdf"
+          fi
+          ebook-convert "$RUNNER_TEMP/epub-smoke-test.pdf" "$RUNNER_TEMP/epub-smoke-test.epub" --pdf-engine pdftohtml --epub-version 3
+          test -s "$RUNNER_TEMP/epub-smoke-test.pdf"
+          test -s "$RUNNER_TEMP/epub-smoke-test.epub"
+      - name: Install Python downloader dependencies
         run: |
           python -m pip install --disable-pip-version-check requests beautifulsoup4 playwright pillow
           python -m playwright install --with-deps chromium
       - name: Validate downloader and run unit tests
         run: |
-          python -m py_compile scripts/download_website_images.py
-          python -m unittest discover -s tests -p 'test_website_image_downloader.py' -v
+          python -m py_compile scripts/download_website_images.py scripts/images_pdf_epub.py
+          python -m unittest discover -s tests -p 'test_*.py' -v
       - name: Render page, discover images, and create ZIP
         env:
           INPUT_URL: ${{ inputs.url }}
@@ -78,12 +131,15 @@ jobs:
           INCLUDE_SUBDOMAINS: ${{ inputs.include_subdomains }}
           ALLOWED_IMAGE_HOSTS: ${{ inputs.allowed_image_hosts }}
         run: python scripts/download_website_images.py
-      - name: Upload ZIP and manifest
+      - name: Export images to PDF and image-based EPUB
+        if: inputs.export_epub
+        run: python scripts/images_pdf_epub.py --input-dir output/images --pdf output/website-images.pdf --epub output/website-images.epub --title "Website Images"
+      - name: Upload download artifacts
         uses: actions/upload-artifact@v7
         with:
           name: website-images
           path: |
-            output/website-images.zip
+            output/website-images.*
             output/manifest.json
           if-no-files-found: error
           compression-level: 0
