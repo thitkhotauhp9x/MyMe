@@ -74,7 +74,7 @@ def images_to_pdf(images: list[Path], pdf_path: Path) -> int:
 
 
 def pdf_to_epub(pdf_path: Path, epub_path: Path, title: str) -> None:
-    """Use calibre's image-based PDF engine to preserve each page as an image."""
+    """Use calibre's pdftohtml PDF engine to import the PDF into EPUB."""
     executable = shutil.which("ebook-convert")
     if executable is None:
         raise RuntimeError("calibre's ebook-convert command was not found. Install calibre first.")
@@ -86,7 +86,7 @@ def pdf_to_epub(pdf_path: Path, epub_path: Path, title: str) -> None:
         executable,
         str(pdf_path.resolve()),
         str(epub_path.resolve()),
-        "--pdf-engine", "images",
+        "--pdf-engine", "pdftohtml",
         "--epub-version", "3",
         "--title", title,
     ]
@@ -116,7 +116,7 @@ def main() -> int:
     pdf_to_epub(args.pdf, args.epub, args.title)
     print(f"Created PDF with ImageMagick: {args.pdf} ({page_count} image pages)")
     print(f"Created EPUB with calibre: {args.epub}")
-    print("calibre PDF engine: images (page images; no OCR or text reflow)")
+    print("calibre PDF engine: pdftohtml (PDF text/image extraction; layout may reflow)")
     return 0
 
 
