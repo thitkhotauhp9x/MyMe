@@ -1,61 +1,39 @@
 #!/usr/bin/env python3
-"""Create a fixed-layout EPUB from downloaded images via an intermediate PDF."""
+"""Convert downloaded website images to PDF with ImageMagick, then EPUB with calibre."""
 
 from __future__ import annotations
 
 import argparse
-import io
-import html
 import re
-import tempfile
+import shutil
+import subprocess
 import zipfile
-import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
-import fitz
-from PIL import Image, ImageOps
-from reportlab.lib.utils import ImageReader
-from reportlab.pdfgen import canvas
 
-
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".avif", ".svg", ".ico"}
-MIMETYPES = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".bmp": "image/bmp",
-    ".tif": "image/tiff",
-    ".tiff": "image/tiff",
-    ".avif": "image/avif",
+IMAGE_EXTENSIONS = {
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp",
+    ".tif", ".tiff", ".avif", ".svg", ".ico",
 }
 
 
 def natural_key(path: Path) -> list[tuple[int, int | str]]:
+    """Sort numbered filenames naturally (page-2 before page-10)."""
     return [
         (0, int(part)) if part.isdigit() else (1, part.lower())
         for part in re.split(r"(\d+)", path.name)
     ]
 
 
-def open_source_image(image_path: Path) -> Image.Image:
-    if image_path.suffix.lower() == ".svg":
-        try:
-            import cairosvg
-        except ImportError as exc:
-            raise RuntimeError("SVG input requires cairosvg; install it with pip.") from exc
-        png_data = cairosvg.svg2png(url=str(image_path))
-        return Image.open(io.BytesIO(png_data))
-    return Image.open(image_path)
-
-
 def list_images(image_dir: Path) -> list[Path]:
     if not image_dir.is_dir():
         raise ValueError(f"Image directory does not exist: {image_dir}")
     images = sorted(
-        (path for path in image_dir.iterdir() if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS),
+        (
+            path.resolve()
+            for path in image_dir.iterdir()
+            if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+        ),
         key=natural_key,
     )
     if not images:
@@ -63,143 +41,66 @@ def list_images(image_dir: Path) -> list[Path]:
     return images
 
 
+def find_imagemagick() -> str:
+    """Prefer ImageMagick 7's magick command; support ImageMagick 6's convert."""
+    executable = shutil.which("magick") or shutil.which("convert")
+    if executable is None:
+        raise RuntimeError("ImageMagick was not found. Install ImageMagick first.")
+    return executable
+
+
 def images_to_pdf(images: list[Path], pdf_path: Path) -> int:
-    """Place each source image on its own PDF page without cropping or stretching."""
+    """Combine images into a multipage PDF, preserving natural order and aspect ratio."""
+    if not images:
+        raise ValueError("Cannot create a PDF without images.")
+
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
-    page_count = 0
-    pdf = canvas.Canvas(str(pdf_path), pageCompression=1)
-    try:
-        for image_path in images:
-            with open_source_image(image_path) as source:
-                image = ImageOps.exif_transpose(source)
-                image.load()
-                width_px, height_px = image.size
-                if width_px < 1 or height_px < 1:
-                    raise ValueError(f"Invalid image dimensions: {image_path}")
-                # 96 CSS pixels per inch; preserve the image's exact aspect ratio.
-                page_width = width_px * 72 / 96
-                page_height = height_px * 72 / 96
-                if image.mode in ("RGBA", "LA") or "transparency" in image.info:
-                    rgba = image.convert("RGBA")
-                    background = Image.new("RGB", rgba.size, "white")
-                    background.paste(rgba, mask=rgba.getchannel("A"))
-                    image = background
-                else:
-                    image = image.convert("RGB")
-                pdf.setPageSize((page_width, page_height))
-                pdf.drawImage(ImageReader(image), 0, 0, width=page_width, height=page_height, preserveAspectRatio=True)
-                pdf.showPage()
-                page_count += 1
-    finally:
-        pdf.save()
-    return page_count
+    command = [
+        find_imagemagick(),
+        *(str(path.resolve()) for path in images),
+        "-auto-orient",
+        "-background", "white",
+        "-alpha", "remove",
+        "-alpha", "off",
+        "-density", "96",
+        "-units", "PixelsPerInch",
+        "-adjoin",
+        str(pdf_path.resolve()),
+    ]
+    subprocess.run(command, check=True)
+    if not pdf_path.is_file() or pdf_path.stat().st_size == 0:
+        raise RuntimeError(f"ImageMagick did not create a valid PDF: {pdf_path}")
+    return len(images)
 
 
-def pdf_to_epub(pdf_path: Path, epub_path: Path, title: str) -> int:
-    """Render each PDF page as a fixed-layout XHTML page in an EPUB 3 package."""
+def pdf_to_epub(pdf_path: Path, epub_path: Path, title: str) -> None:
+    """Use calibre's image-based PDF engine to preserve each page as an image."""
+    executable = shutil.which("ebook-convert")
+    if executable is None:
+        raise RuntimeError("calibre's ebook-convert command was not found. Install calibre first.")
+    if not pdf_path.is_file() or pdf_path.stat().st_size == 0:
+        raise ValueError(f"Input PDF does not exist or is empty: {pdf_path}")
+
     epub_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="myme-epub-") as temp_name:
-        temp_dir = Path(temp_name)
-        page_assets: list[tuple[str, int, int]] = []
-        document = fitz.open(pdf_path)
-        try:
-            if document.page_count == 0:
-                raise ValueError("The intermediate PDF contains no pages.")
-            for index, page in enumerate(document, start=1):
-                pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False, colorspace=fitz.csRGB)
-                filename = f"page-{index:04d}.jpg"
-                pixmap.save(temp_dir / filename, jpg_quality=92)
-                page_assets.append((filename, pixmap.width, pixmap.height))
-        finally:
-            document.close()
+    command = [
+        executable,
+        str(pdf_path.resolve()),
+        str(epub_path.resolve()),
+        "--pdf-engine", "images",
+        "--epub-version", "3",
+        "--title", title,
+    ]
+    subprocess.run(command, check=True)
+    if not epub_path.is_file() or epub_path.stat().st_size == 0:
+        raise RuntimeError(f"calibre did not create an EPUB: {epub_path}")
 
-        safe_title = html.escape(title, quote=True)
-        identifier = f"urn:uuid:{uuid.uuid4()}"
-        modified = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        page_count = len(page_assets)
-        container = """<?xml version="1.0" encoding="UTF-8"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-  <rootfiles><rootfile full-path="EPUB/package.opf" media-type="application/oebps-package+xml"/></rootfiles>
-</container>"""
-
-        manifest_items = [
-            '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
-            '<item id="css" href="styles/book.css" media-type="text/css"/>',
-        ]
-        spine_items = []
-        nav_items = []
-        page_list_items = []
-        xhtml_pages: list[tuple[str, str]] = []
-
-        for index, (filename, width, height) in enumerate(page_assets, start=1):
-            image_id = f"img{index}"
-            page_id = f"page{index}"
-            image_href = f"images/{filename}"
-            page_href = f"text/page-{index:04d}.xhtml"
-            properties = ' properties="cover-image"' if index == 1 else ""
-            manifest_items.append(
-                f'<item id="{image_id}" href="{image_href}" media-type="image/jpeg"{properties}/>'
-            )
-            manifest_items.append(
-                f'<item id="{page_id}" href="{page_href}" media-type="application/xhtml+xml"/>'
-            )
-            spine_items.append(f'<itemref idref="{page_id}"/>')
-            nav_items.append(f'<li><a href="{page_href}">Page {index}</a></li>')
-            page_list_items.append(f'<li><a href="{page_href}">{index}</a></li>')
-            page_xhtml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
-<head>
-  <title>Page {index}</title>
-  <meta name="viewport" content="width={width}, height={height}"/>
-  <link rel="stylesheet" type="text/css" href="../styles/book.css"/>
-</head>
-<body><section epub:type="bodymatter"><img src="../{image_href}" alt="Page {index}" width="{width}" height="{height}"/></section></body>
-</html>"""
-            xhtml_pages.append((page_href, page_xhtml))
-
-        nav_xhtml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
-<head><title>Contents</title></head>
-<body><nav epub:type="toc" id="toc"><h1>Contents</h1><ol>{''.join(nav_items)}</ol></nav>
-<nav epub:type="page-list" hidden="hidden"><h2>Pages</h2><ol>{''.join(page_list_items)}</ol></nav></body>
-</html>"""
-        package = f"""<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" xml:lang="en">
-  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:identifier id="book-id">{identifier}</dc:identifier>
-    <dc:title>{safe_title}</dc:title><dc:language>und</dc:language>
-    <meta property="dcterms:modified">{modified}</meta>
-    <meta property="rendition:layout">pre-paginated</meta>
-    <meta property="rendition:orientation">auto</meta>
-    <meta property="rendition:spread">auto</meta>
-  </metadata>
-  <manifest>{''.join(manifest_items)}</manifest>
-  <spine page-progression-direction="ltr">{''.join(spine_items)}</spine>
-</package>"""
-        css = """html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
-body { background: #fff; }
-section { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; }
-img { display: block; width: 100%; height: 100%; object-fit: contain; }"""
-
-        with zipfile.ZipFile(epub_path, "w") as archive:
-            archive.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
-            archive.writestr("META-INF/container.xml", container, compress_type=zipfile.ZIP_DEFLATED)
-            archive.writestr("EPUB/package.opf", package, compress_type=zipfile.ZIP_DEFLATED)
-            archive.writestr("EPUB/nav.xhtml", nav_xhtml, compress_type=zipfile.ZIP_DEFLATED)
-            archive.writestr("EPUB/styles/book.css", css, compress_type=zipfile.ZIP_DEFLATED)
-            for filename, _, _ in page_assets:
-                archive.write(temp_dir / filename, f"EPUB/images/{filename}", compress_type=zipfile.ZIP_DEFLATED)
-            for page_href, page_xhtml in xhtml_pages:
-                archive.writestr(f"EPUB/{page_href}", page_xhtml, compress_type=zipfile.ZIP_DEFLATED)
-
+    if not zipfile.is_zipfile(epub_path):
+        raise RuntimeError(f"calibre output is not a valid EPUB ZIP container: {epub_path}")
     with zipfile.ZipFile(epub_path) as archive:
-        if archive.testzip() is not None:
-            raise ValueError("EPUB archive validation failed.")
-        if archive.namelist()[0] != "mimetype":
-            raise ValueError("EPUB package is invalid: mimetype must be the first entry.")
-    return page_count
+        if "mimetype" not in archive.namelist():
+            raise RuntimeError("calibre output is missing the EPUB mimetype entry.")
+        if archive.read("mimetype") != b"application/epub+zip":
+            raise RuntimeError("calibre output has an invalid EPUB mimetype.")
 
 
 def main() -> int:
@@ -211,14 +112,11 @@ def main() -> int:
     args = parser.parse_args()
 
     images = list_images(args.input_dir)
-    pdf_pages = images_to_pdf(images, args.pdf)
-    epub_pages = pdf_to_epub(args.pdf, args.epub, args.title)
-    if pdf_pages != epub_pages or epub_pages != len(images):
-        raise SystemExit(
-            f"Page-count mismatch: images={len(images)}, PDF={pdf_pages}, EPUB={epub_pages}"
-        )
-    print(f"Created PDF: {args.pdf} ({pdf_pages} pages)")
-    print(f"Created fixed-layout EPUB: {args.epub} ({epub_pages} pages)")
+    page_count = images_to_pdf(images, args.pdf)
+    pdf_to_epub(args.pdf, args.epub, args.title)
+    print(f"Created PDF with ImageMagick: {args.pdf} ({page_count} image pages)")
+    print(f"Created EPUB with calibre: {args.epub}")
+    print("calibre PDF engine: images (page images; no OCR or text reflow)")
     return 0
 
 
