@@ -81,7 +81,7 @@ jobs:
           if [ -n "$policy_file" ]; then
             sudo sed -i '/pattern="PDF"/s/rights="none"/rights="write"/' "$policy_file"
           fi
-          printf 'P3\\n1 1\\n255\\n255 0 0\\n' > "$RUNNER_TEMP/epub-smoke-test.ppm"
+          printf 'P3\n1 1\n255\n255 0 0\n' > "$RUNNER_TEMP/epub-smoke-test.ppm"
           if command -v magick >/dev/null 2>&1; then
             magick "$RUNNER_TEMP/epub-smoke-test.ppm" -density 96 "$RUNNER_TEMP/epub-smoke-test.pdf"
           else
