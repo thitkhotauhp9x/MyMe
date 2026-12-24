@@ -53,7 +53,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install test dependencies
-        run: python -m pip install --disable-pip-version-check beautifulsoup4 playwright pillow reportlab pymupdf
+        run: python -m pip install --disable-pip-version-check requests beautifulsoup4 playwright pillow
       - name: Compile and test downloader
         run: |
           python -m py_compile scripts/download_website_images.py scripts/images_pdf_epub.py
@@ -69,9 +69,21 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install dependencies
+      - name: Install ImageMagick and calibre
         run: |
-          python -m pip install --disable-pip-version-check requests beautifulsoup4 playwright pillow reportlab pymupdf
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y imagemagick calibre ghostscript
+          if command -v magick >/dev/null 2>&1; then magick -version; else convert -version; fi
+          ebook-convert --version
+          # Ubuntu's ImageMagick package may disable PDF output by policy.
+          # Allow PDF writing only; this workflow never reads untrusted PDFs with ImageMagick.
+          policy_file="$(find /etc -path '*/ImageMagick*/policy.xml' -print -quit)"
+          if [ -n "$policy_file" ]; then
+            sudo sed -i '/pattern="PDF"/s/rights="none"/rights="write"/' "$policy_file"
+          fi
+      - name: Install Python downloader dependencies
+        run: |
+          python -m pip install --disable-pip-version-check requests beautifulsoup4 playwright pillow
           python -m playwright install --with-deps chromium
       - name: Validate downloader and run unit tests
         run: |
@@ -85,9 +97,6 @@ jobs:
           INCLUDE_SUBDOMAINS: ${{ inputs.include_subdomains }}
           ALLOWED_IMAGE_HOSTS: ${{ inputs.allowed_image_hosts }}
         run: python scripts/download_website_images.py
-      - name: Install PDF and EPUB conversion dependencies
-        if: inputs.export_epub
-        run: python -m pip install --disable-pip-version-check cairosvg
       - name: Export images to PDF and fixed-layout EPUB
         if: inputs.export_epub
         run: python scripts/images_pdf_epub.py --input-dir output/images --pdf output/website-images.pdf --epub output/website-images.epub --title "Website Images"
