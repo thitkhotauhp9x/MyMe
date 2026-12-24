@@ -110,7 +110,7 @@ def main()->int:
             # Stable document height alone is not enough: lazy-loaded images may appear
             # without changing the page height.
             dom_images=[]
-            capture_js = """() => {
+            capture_js = r"""() => {
               const out=[], add=(url,source)=>{if(url)out.push({url,source});};
               const attrs=['src','data-src','data-original','data-lazy-src','data-lazyload','data-url','data-echo','data-image','data-full','data-large_image','data-original-src'];
               const sets=['srcset','data-srcset','data-lazy-srcset'];
