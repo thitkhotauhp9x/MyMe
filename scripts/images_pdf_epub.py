@@ -111,8 +111,8 @@ def pdf_to_epub(pdf_path: Path, epub_path: Path, title: str) -> int:
             document.close()
 
         safe_title = html.escape(title, quote=True)
-    identifier = f"urn:uuid:{uuid.uuid4()}"
-    modified = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        identifier = f"urn:uuid:{uuid.uuid4()}"
+        modified = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         page_count = len(page_assets)
         container = """<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
