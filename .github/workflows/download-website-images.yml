@@ -58,6 +58,28 @@ jobs:
         run: |
           python -m py_compile scripts/download_website_images.py scripts/images_pdf_epub.py
           python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Install conversion tools and smoke-test PDF to EPUB
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y imagemagick calibre ghostscript
+          if command -v magick >/dev/null 2>&1; then magick -version; else convert -version; fi
+          ebook-convert --version
+          for policy_file in /etc/ImageMagick-7/policy.xml /etc/ImageMagick/policy.xml /etc/ImageMagick-6/policy.xml; do
+            if [ -f "$policy_file" ]; then
+              sudo sed -i '/pattern="PDF"/s/rights="none"/rights="write"/' "$policy_file"
+              echo "Updated ImageMagick PDF write policy: $policy_file"
+              break
+            fi
+          done
+          printf 'P3\n1 1\n255\n255 0 0\n' > "$RUNNER_TEMP/epub-smoke-test.ppm"
+          if command -v magick >/dev/null 2>&1; then
+            magick "$RUNNER_TEMP/epub-smoke-test.ppm" -density 96 "$RUNNER_TEMP/epub-smoke-test.pdf"
+          else
+            convert "$RUNNER_TEMP/epub-smoke-test.ppm" -density 96 "$RUNNER_TEMP/epub-smoke-test.pdf"
+          fi
+          ebook-convert "$RUNNER_TEMP/epub-smoke-test.pdf" "$RUNNER_TEMP/epub-smoke-test.epub" --pdf-engine images --epub-version 3
+          test -s "$RUNNER_TEMP/epub-smoke-test.pdf"
+          test -s "$RUNNER_TEMP/epub-smoke-test.epub"
   download-images:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
