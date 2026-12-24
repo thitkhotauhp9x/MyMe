@@ -72,11 +72,11 @@ jobs:
           python -m unittest discover -s tests -p 'test_website_image_downloader.py' -v
       - name: Render page, discover images, and create ZIP
         env:
-          INPUT_URL: \${{ inputs.url }}
-          MAX_IMAGES: \${{ inputs.max_images }}
-          MIN_IMAGE_DIMENSION: \${{ inputs.min_image_dimension }}
-          INCLUDE_SUBDOMAINS: \${{ inputs.include_subdomains }}
-          ALLOWED_IMAGE_HOSTS: \${{ inputs.allowed_image_hosts }}
+          INPUT_URL: ${{ inputs.url }}
+          MAX_IMAGES: ${{ inputs.max_images }}
+          MIN_IMAGE_DIMENSION: ${{ inputs.min_image_dimension }}
+          INCLUDE_SUBDOMAINS: ${{ inputs.include_subdomains }}
+          ALLOWED_IMAGE_HOSTS: ${{ inputs.allowed_image_hosts }}
         run: python scripts/download_website_images.py
       - name: Upload ZIP and manifest
         uses: actions/upload-artifact@v4
