@@ -77,10 +77,13 @@ jobs:
           ebook-convert --version
           # Ubuntu's ImageMagick package may disable PDF output by policy.
           # Allow PDF writing only; this workflow never reads untrusted PDFs with ImageMagick.
-          policy_file="$(find /etc -path '*/ImageMagick*/policy.xml' -print -quit)"
-          if [ -n "$policy_file" ]; then
-            sudo sed -i '/pattern="PDF"/s/rights="none"/rights="write"/' "$policy_file"
-          fi
+          for policy_file in /etc/ImageMagick-7/policy.xml /etc/ImageMagick/policy.xml /etc/ImageMagick-6/policy.xml; do
+            if [ -f "$policy_file" ]; then
+              sudo sed -i '/pattern="PDF"/s/rights="none"/rights="write"/' "$policy_file"
+              echo "Updated ImageMagick PDF write policy: $policy_file"
+              break
+            fi
+          done
           printf 'P3\n1 1\n255\n255 0 0\n' > "$RUNNER_TEMP/epub-smoke-test.ppm"
           if command -v magick >/dev/null 2>&1; then
             magick "$RUNNER_TEMP/epub-smoke-test.ppm" -density 96 "$RUNNER_TEMP/epub-smoke-test.pdf"
