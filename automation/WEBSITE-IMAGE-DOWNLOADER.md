@@ -9,9 +9,12 @@ Run the **Download Website Images** workflow to render one webpage with Chromium
 3. Set the maximum image count (default 300; maximum 1000).
 4. Set the minimum width and height (default 64 px) to filter icons and tiny assets.
 5. Enable subdomains only when appropriate. For the supplied gallery, `i.postimg.cc` is pre-filled in allowed_image_hosts because its images are hosted on Postimages. For other CDNs, add each exact hostname (comma-separated).
-6. Download the website-images artifact from the completed run.
+6. Optionally enable **Export PDF and fixed-layout EPUB** (`export_epub`) to create a PDF from the downloaded images, then convert that PDF into an EPUB 3 book. The option is off by default.
+7. Download the website-images artifact from the completed run.
 
-The ZIP contains images/ and manifest.json. The manifest records discovery source, dimensions when Pillow can decode the format, content hashes, skipped assets, failures, and totals.
+The artifact contains `website-images.zip` and `manifest.json`. When `export_epub` is enabled, it also contains `website-images.pdf` and `website-images.epub`.
+
+The PDF places each downloaded image on its own page in natural filename order, preserving its aspect ratio without cropping. The EPUB is fixed-layout (EPUB 3 pre-paginated): each PDF page becomes one full-page image, so the visual layout is preserved but text is not selectable or reflowable. The PDF is retained as an intermediate and as a separate artifact.
 
 ## v2 improvements
 
@@ -22,6 +25,7 @@ The ZIP contains images/ and manifest.json. The manifest records discovery sourc
 - Uses Playwright's request context for downloads and sends the page Referer.
 - Allows exact CDN hostnames through an explicit allowlist; `i.postimg.cc` is pre-approved in this workflow for the supplied gallery, while other sites remain same-host by default.
 - Fails the workflow when no qualifying content image was downloaded, even if a ZIP could otherwise be created.
+- Optional `export_epub` converts the downloaded image set to a multipage PDF and then to a fixed-layout EPUB 3 package. It verifies the page counts and EPUB archive structure; SVG images are rasterized during PDF creation.
 
 ## Scope and safety
 
