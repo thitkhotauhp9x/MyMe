@@ -11,10 +11,6 @@ on:
       - ".github/workflows/offline-beauty-filter.yml"
   workflow_dispatch:
     inputs:
-      video_url:
-        description: "Direct HTTPS download URL for the source video"
-        required: true
-        type: string
       strength:
         description: "Beauty intensity (0.0–1.5)"
         required: false
@@ -55,7 +51,7 @@ jobs:
           python tools/offline-beauty-filter/beauty_filter.py --help
 
   process-video:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.private == true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -75,13 +71,15 @@ jobs:
         run: python -m pip install -r tools/offline-beauty-filter/requirements.txt
       - name: Download source video (HTTPS only, size limited)
         env:
-          VIDEO_URL: ${{ inputs.video_url }}
+          VIDEO_URL: ${{ secrets.BEAUTY_VIDEO_URL }}
         run: |
           python - <<'PY'
           import os
           from urllib.parse import urlparse
           import requests
-          url = os.environ["VIDEO_URL"].strip()
+          url = os.environ.get("VIDEO_URL", "").strip()
+          if not url:
+              raise SystemExit("Set the BEAUTY_VIDEO_URL Actions secret before dispatching")
           parsed = urlparse(url)
           if parsed.scheme != "https" or not parsed.hostname:
               raise SystemExit("video_url must be a direct HTTPS URL")
