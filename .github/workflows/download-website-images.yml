@@ -34,7 +34,7 @@ on:
         default: "i.postimg.cc"
         type: string
       export_epub:
-        description: "Also export downloaded images as PDF and fixed-layout EPUB"
+        description: "Also export downloaded images as PDF and image-based EPUB using ImageMagick and calibre"
         required: false
         default: false
         type: boolean
@@ -61,7 +61,7 @@ jobs:
   download-images:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -97,7 +97,7 @@ jobs:
           INCLUDE_SUBDOMAINS: ${{ inputs.include_subdomains }}
           ALLOWED_IMAGE_HOSTS: ${{ inputs.allowed_image_hosts }}
         run: python scripts/download_website_images.py
-      - name: Export images to PDF and fixed-layout EPUB
+      - name: Export images to PDF and image-based EPUB
         if: inputs.export_epub
         run: python scripts/images_pdf_epub.py --input-dir output/images --pdf output/website-images.pdf --epub output/website-images.epub --title "Website Images"
       - name: Upload download artifacts
