@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import io
 import html
 import re
 import tempfile
 import zipfile
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 import fitz
@@ -16,7 +19,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".avif"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".avif", ".svg", ".ico"}
 MIMETYPES = {
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -32,6 +35,17 @@ MIMETYPES = {
 
 def natural_key(path: Path) -> list[object]:
     return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", path.name)]
+
+
+def open_source_image(image_path: Path) -> Image.Image:
+    if image_path.suffix.lower() == ".svg":
+        try:
+            import cairosvg
+        except ImportError as exc:
+            raise RuntimeError("SVG input requires cairosvg; install it with pip.") from exc
+        png_data = cairosvg.svg2png(url=str(image_path))
+        return Image.open(io.BytesIO(png_data))
+    return Image.open(image_path)
 
 
 def list_images(image_dir: Path) -> list[Path]:
@@ -53,7 +67,7 @@ def images_to_pdf(images: list[Path], pdf_path: Path) -> int:
     pdf = canvas.Canvas(str(pdf_path), pageCompression=1)
     try:
         for image_path in images:
-            with Image.open(image_path) as source:
+            with open_source_image(image_path) as source:
                 image = ImageOps.exif_transpose(source)
                 image.load()
                 width_px, height_px = image.size
@@ -97,6 +111,8 @@ def pdf_to_epub(pdf_path: Path, epub_path: Path, title: str) -> int:
             document.close()
 
         safe_title = html.escape(title, quote=True)
+    identifier = f"urn:uuid:{uuid.uuid4()}"
+    modified = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         page_count = len(page_assets)
         container = """<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
@@ -149,9 +165,9 @@ def pdf_to_epub(pdf_path: Path, epub_path: Path, title: str) -> int:
         package = f"""<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" xml:lang="en">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:identifier id="book-id">urn:uuid:myme-fixed-layout-{page_count}-{abs(hash(title))}</dc:identifier>
-    <dc:title>{safe_title}</dc:title><dc:language>en</dc:language>
-    <meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>
+    <dc:identifier id="book-id">{identifier}</dc:identifier>
+    <dc:title>{safe_title}</dc:title><dc:language>und</dc:language>
+    <meta property="dcterms:modified">{modified}</meta>
     <meta property="rendition:layout">pre-paginated</meta>
     <meta property="rendition:orientation">auto</meta>
     <meta property="rendition:spread">auto</meta>
