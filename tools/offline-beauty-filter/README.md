@@ -20,11 +20,12 @@ The input is read-only. The output is a new H.264 MP4 with the original audio st
 ## Run in MyMe GitHub Actions
 
 1. Open **Actions → Offline Beauty Filter → Run workflow**.
-2. Provide a direct HTTPS URL that downloads the video file (not a webpage or a Google Drive preview page).
-3. Choose intensity (0–1.5) and detection interval.
-4. Download the `beauty-filtered-video` artifact after the run completes.
+2. **The repository must be private.** MyMe is currently public, so the video-processing job is intentionally skipped to prevent exposing source footage or output artifacts.
+3. In **Settings → Secrets and variables → Actions**, add a repository secret named `BEAUTY_VIDEO_URL` containing a direct HTTPS download URL to the video. Prefer a short-lived signed URL from private storage.
+4. Choose intensity (0–1.5) and detection interval in the workflow dispatch form.
+5. Download the `beauty-filtered-video` artifact after the run completes.
 
-The workflow enforces a 500 MiB download limit and retains the output artifact for 7 days. Do not use a public URL for private or sensitive footage; use an approved private storage URL only if its access method is configured securely. The workflow input itself is visible to repository users with Actions access.
+The workflow enforces a 500 MiB download limit and retains the output artifact for 7 days. The URL is read from a GitHub Actions secret rather than a visible workflow input. Do not put private footage or signed download URLs in this public repository, commit history, workflow inputs, or logs.
 
 ## Limitations
 
