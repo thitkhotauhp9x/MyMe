@@ -33,8 +33,11 @@ MIMETYPES = {
 }
 
 
-def natural_key(path: Path) -> list[object]:
-    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", path.name)]
+def natural_key(path: Path) -> list[tuple[int, int | str]]:
+    return [
+        (0, int(part)) if part.isdigit() else (1, part.lower())
+        for part in re.split(r"(\d+)", path.name)
+    ]
 
 
 def open_source_image(image_path: Path) -> Image.Image:
