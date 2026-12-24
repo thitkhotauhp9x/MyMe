@@ -1,5 +1,4 @@
 name: Download Website Images
-
 on:
   workflow_dispatch:
     inputs:
@@ -12,44 +11,53 @@ on:
         required: false
         default: "300"
         type: string
+      min_image_dimension:
+        description: "Minimum width and height in pixels"
+        required: false
+        default: "64"
+        type: string
       include_subdomains:
-        description: "Also allow image hosts on subdomains of the page domain"
+        description: "Allow image hosts on subdomains of the page domain"
         required: false
         default: false
         type: boolean
-
+      allowed_image_hosts:
+        description: "Optional comma-separated exact CDN hostnames"
+        required: false
+        default: ""
+        type: string
 permissions:
   contents: read
-
 concurrency:
   group: website-image-download
   cancel-in-progress: false
-
 jobs:
   download-images:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Install dependencies
         run: |
-          python -m pip install --disable-pip-version-check requests beautifulsoup4 playwright
+          python -m pip install --disable-pip-version-check requests beautifulsoup4 playwright pillow
           python -m playwright install --with-deps chromium
-
-      - name: Download images and create ZIP
+      - name: Validate downloader and run unit tests
+        run: |
+          python -m py_compile scripts/download_website_images.py
+          python -m unittest discover -s tests -p 'test_website_image_downloader.py' -v
+      - name: Render page, discover images, and create ZIP
         env:
-          INPUT_URL: ${{ inputs.url }}
-          MAX_IMAGES: ${{ inputs.max_images }}
-          INCLUDE_SUBDOMAINS: ${{ inputs.include_subdomains }}
+          INPUT_URL: \${{ inputs.url }}
+          MAX_IMAGES: \${{ inputs.max_images }}
+          MIN_IMAGE_DIMENSION: \${{ inputs.min_image_dimension }}
+          INCLUDE_SUBDOMAINS: \${{ inputs.include_subdomains }}
+          ALLOWED_IMAGE_HOSTS: \${{ inputs.allowed_image_hosts }}
         run: python scripts/download_website_images.py
-
       - name: Upload ZIP and manifest
         uses: actions/upload-artifact@v4
         with:
