@@ -31,6 +31,11 @@ on:
         required: false
         default: "i.postimg.cc"
         type: string
+      export_epub:
+        description: "Also export downloaded images as PDF and fixed-layout EPUB"
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -50,7 +55,7 @@ jobs:
       - name: Compile and test downloader
         run: |
           python -m py_compile scripts/download_website_images.py
-          python -m unittest discover -s tests -p 'test_website_image_downloader.py' -v
+          python -m unittest discover -s tests -p 'test_*.py' -v
   download-images:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -78,12 +83,18 @@ jobs:
           INCLUDE_SUBDOMAINS: ${{ inputs.include_subdomains }}
           ALLOWED_IMAGE_HOSTS: ${{ inputs.allowed_image_hosts }}
         run: python scripts/download_website_images.py
-      - name: Upload ZIP and manifest
+      - name: Install PDF and EPUB conversion dependencies
+        if: inputs.export_epub
+        run: python -m pip install --disable-pip-version-check reportlab pymupdf cairosvg
+      - name: Export images to PDF and fixed-layout EPUB
+        if: inputs.export_epub
+        run: python scripts/images_pdf_epub.py --input-dir output/images --pdf output/website-images.pdf --epub output/website-images.epub --title "Website Images"
+      - name: Upload download artifacts
         uses: actions/upload-artifact@v7
         with:
           name: website-images
           path: |
-            output/website-images.zip
+            output/website-images.*
             output/manifest.json
           if-no-files-found: error
           compression-level: 0
