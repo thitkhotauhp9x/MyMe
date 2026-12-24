@@ -1,31 +1,36 @@
-# Website Image Downloader
+# Website Image Downloader v2
 
-Run the **Download Website Images** workflow to collect images referenced by one webpage and package them as a ZIP artifact.
+Run the **Download Website Images** workflow to render one webpage with Chromium, discover its image assets, and package qualifying images into a ZIP artifact.
 
 ## Run it
 
 1. Open [Actions → Download Website Images](https://github.com/thitkhotauhp9x/MyMe/actions/workflows/download-website-images.yml).
-2. Select **Run workflow**.
-3. Enter the full page URL, including `https://`.
-4. Optionally change the maximum image count (default 300; maximum 1000).
-5. Enable subdomains only when images are hosted on subdomains of the page's domain.
-6. Open the completed run and download the **website-images** artifact.
+2. Select **Run workflow** and enter the full page URL.
+3. Set the maximum image count (default 300; maximum 1000).
+4. Set the minimum width and height (default 64 px) to filter icons and tiny assets.
+5. Enable subdomains only when appropriate. For the supplied gallery, `i.postimg.cc` is pre-filled in allowed_image_hosts because its images are hosted on Postimages. For other CDNs, add each exact hostname (comma-separated).
+6. Download the website-images artifact from the completed run.
 
-The ZIP contains an `images/` directory and `manifest.json`. The manifest records URLs, discovered source attributes, duplicate hashes, failures and counts.
+The ZIP contains images/ and manifest.json. The manifest records discovery source, dimensions when Pillow can decode the format, content hashes, skipped assets, failures, and totals.
 
-## Scope and limitations
+## v2 improvements
 
-- Processes the supplied page only; it does not crawl linked pages.
-- Parses HTML image tags, `srcset`, common lazy-load attributes, CSS `url(...)`, and image/icon links.
-- Does not execute JavaScript. Images injected only after scripts run may not be discovered.
-- Downloads same-host image URLs by default. Optional subdomain support is limited to subdomains of the page host.
-- Skips data/blob URLs, non-image responses, duplicate contents, and files larger than 25 MiB.
-- Requires public HTTP(S) access; does not bypass login, paywalls, bot checks, or access controls.
+- Renders JavaScript with Chromium and scrolls the page to trigger common lazy-loading implementations.
+- Collects currentSrc, src, lazy-load data-* attributes, srcset, picture sources, computed CSS backgrounds, network image responses, and Open Graph preview images.
+- Selects the highest declared srcset resolution instead of downloading every size.
+- Skips common placeholder/spacer assets, favicons, and images below the configured minimum dimensions.
+- Uses Playwright's request context for downloads and sends the page Referer.
+- Allows exact CDN hostnames through an explicit allowlist; `i.postimg.cc` is pre-approved in this workflow for the supplied gallery, while other sites remain same-host by default.
+- Fails the workflow when no qualifying content image was downloaded, even if a ZIP could otherwise be created.
+
+## Scope and safety
+
+- Processes only the supplied page; it does not crawl linked pages.
+- Does not bypass authentication, paywalls, bot checks, or access controls.
+- Private, loopback, reserved, and local hostnames/IPs are rejected; redirects are checked against the allowed hosts.
+- Maximum 1000 candidates, 25 MiB per image, 25-minute job timeout, and 7-day artifact retention.
 - Use only for images you are authorized to download. Respect copyright, site terms, and access policies.
 
-## Resource limits
+## Troubleshooting
 
-- Up to 1000 discovered image URLs per run.
-- Up to 25 MiB per image.
-- GitHub Actions job timeout: 20 minutes.
-- Artifact retention: 7 days.
+If the page displays images from a separate CDN, add that exact hostname to allowed_image_hosts. If the site requires a login, this workflow will not bypass it. If the browser sees only a consent page, bot challenge, or empty gallery, inspect the run log and manifest.json; the downloader intentionally does not claim success when no qualifying images are available.
