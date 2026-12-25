@@ -87,11 +87,11 @@ jobs:
       - name: Generate PNG and ground-truth pairs
         run: |
           python scripts/generate_tesseract_manga_dataset.py \
-            --fonts-dir fonts \
+            --fonts-dir fonts/komika_text \
             --corpus corpus/english_manga.txt \
             --output output/tesseract-manga-ground-truth \
             --samples-per-line "${{ inputs.samples_per_line }}" \
-            --seed "${{ inputs.seed }}" \\
+            --seed "${{ inputs.seed }}" \
             --font-families komika_text
       - name: Verify generated dataset
         run: |
