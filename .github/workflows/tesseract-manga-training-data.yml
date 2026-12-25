@@ -1,6 +1,14 @@
 name: Generate Tesseract Manga Training Data
 
 on:
+  push:
+    branches:
+      - "feat/tesseract-manga-training-data"
+    paths:
+      - "scripts/generate_tesseract_manga_dataset.py"
+      - "corpus/english_manga.txt"
+      - "tests/test_tesseract_manga_dataset.py"
+      - ".github/workflows/tesseract-manga-training-data.yml"
   pull_request:
     paths:
       - "scripts/generate_tesseract_manga_dataset.py"
