@@ -1,0 +1,124 @@
+name: Generate Tesseract Manga Training Data
+
+on:
+  push:
+    branches:
+      - "feat/tesseract-manga-training-data"
+    paths:
+      - "scripts/generate_tesseract_manga_dataset.py"
+      - "corpus/english_manga.txt"
+      - "tests/test_tesseract_manga_dataset.py"
+      - ".github/workflows/tesseract-manga-training-data.yml"
+  pull_request:
+    paths:
+      - "scripts/generate_tesseract_manga_dataset.py"
+      - "corpus/english_manga.txt"
+      - "tests/test_tesseract_manga_dataset.py"
+      - ".github/workflows/tesseract-manga-training-data.yml"
+  workflow_dispatch:
+    inputs:
+      samples_per_line:
+        description: "Synthetic variants per corpus line and font"
+        required: true
+        default: "8"
+        type: choice
+        options:
+          - "2"
+          - "4"
+          - "8"
+          - "16"
+      seed:
+        description: "Random seed for reproducible augmentation"
+        required: true
+        default: "20261225"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tesseract-manga-training-data
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fonts-dejavu-core
+          python -m pip install --disable-pip-version-check Pillow
+      - name: Compile and test generator
+        run: |
+          python -m py_compile scripts/generate_tesseract_manga_dataset.py
+          python -m unittest discover -s tests -p 'test_tesseract_manga_dataset.py' -v
+
+  generate:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check Pillow
+      - name: Download Komika Text from DaFont
+        run: |
+          mkdir -p fonts/komika_text
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://dl.dafont.com/dl/?f=komika_text" \
+            --output "$RUNNER_TEMP/komika_text.zip"
+          unzip -l "$RUNNER_TEMP/komika_text.zip"
+          unzip -o -j "$RUNNER_TEMP/komika_text.zip" '*.ttf' -d fonts/komika_text
+          test -s fonts/komika_text/KOMTXT__.ttf
+          test -s fonts/komika_text/KOMTXTB_.ttf
+          test -s fonts/komika_text/KOMTXTI_.ttf
+          test -s fonts/komika_text/KOMTXTBI.ttf
+      - name: Validate downloaded font files
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          required = ("KOMTXT__.ttf", "KOMTXTB_.ttf", "KOMTXTI_.ttf", "KOMTXTBI.ttf")
+          missing = [name for name in required if not (Path("fonts/komika_text") / name).is_file()]
+          if missing:
+              raise SystemExit("Komika Text archive is missing expected files: " + ", ".join(missing))
+          print("Komika Text Regular, Bold, Italic and Bold Italic are ready.")
+          PY
+      - name: Generate PNG and ground-truth pairs
+        run: |
+          python scripts/generate_tesseract_manga_dataset.py \
+            --fonts-dir fonts/komika_text \
+            --corpus corpus/english_manga.txt \
+            --output output/tesseract-manga-ground-truth \
+            --samples-per-line "${{ inputs.samples_per_line }}" \
+            --seed "${{ inputs.seed }}" \
+            --font-families komika_text
+      - name: Verify generated dataset
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("output/tesseract-manga-ground-truth")
+          images = list(root.rglob("*.png"))
+          labels = list(root.rglob("*.gt.txt"))
+          if not images or len(images) != len(labels):
+              raise SystemExit(f"Invalid dataset: {len(images)} images, {len(labels)} labels")
+          if any(not image.with_suffix(".gt.txt").is_file() for image in images):
+              raise SystemExit("At least one PNG is missing its matching ground-truth label")
+          print(f"Verified {len(images)} PNG/ground-truth pairs.")
+          PY
+      - name: Upload training data artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tesseract-manga-training-data
+          path: output/tesseract-manga-ground-truth/
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 7
