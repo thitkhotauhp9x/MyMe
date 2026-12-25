@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Generate synthetic, single-line English manga/comic OCR samples for three font families: Anime Ace 2.0 BB, Komika Text, and CC Wild Words. Each PNG has a matching UTF-8 `.gt.txt` file.
+Generate synthetic, single-line English manga/comic OCR samples initially for Komika Text, with Anime Ace 2.0 BB and CC Wild Words planned as additional licensed font families. Each PNG has a matching UTF-8 `.gt.txt` file.
 
 ## Local usage
 
@@ -17,17 +17,17 @@ python scripts/generate_tesseract_manga_dataset.py \
   --samples-per-line 8
 ```
 
-The current corpus has 50 lines. With all three fonts and eight variants per line, the expected output is 1,200 PNG/label pairs. The generator uses a fixed default seed for reproducibility.
+The current corpus has 50 lines. With Komika Text and eight variants per line, the expected output is 400 PNG/label pairs. When all three font families are later configured, this scales to 1,200 pairs. The generator uses a fixed default seed for reproducibility.
 
 ## GitHub Actions
 
-Open **Actions → Generate Tesseract Manga Training Data → Run workflow**. Select samples per line and seed. The workflow validates the three font assets, generates the dataset, and uploads `tesseract-manga-training-data` as a 7-day artifact.
+Open **Actions → Generate Tesseract Manga Training Data → Run workflow**. Select samples per line and seed. The workflow downloads Komika Text from DaFont at runtime, validates its Regular/Bold/Italic/Bold Italic files, generates the dataset, and uploads `tesseract-manga-training-data` as a 7-day artifact.
 
 The PR workflow runs Python compilation and unit tests using temporary system-font fixtures. Those fixtures test the pipeline only; they are not substituted for the three target fonts in the actual dataset.
 
 ## Privacy and licensing
 
-Do not commit font binaries unless redistribution is allowed. The repository workflow requires the font files to be made available in `fonts/` by an authorized method before dispatch. Check the exact font edition and license for each family.
+Do not commit font binaries unless redistribution is allowed. The workflow downloads Komika Text into the ephemeral GitHub runner and does not commit the font binaries. DaFont labels this package 100% Free; verify the author's full license terms before commercial redistribution. Anime Ace and CC Wild Words are not downloaded by this workflow.
 
 ## Tesseract training boundary
 
