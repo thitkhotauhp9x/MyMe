@@ -1,11 +1,20 @@
 # Font assets
 
-Put the licensed font files in this directory before running the dataset workflow.
+## Current workflow
+
+The GitHub Actions workflow downloads Komika Text from DaFont into the ephemeral runner at job runtime. The binary files are not committed to this public repository.
+
+Expected files in the downloaded archive:
+- `KOMTXT__.ttf` — Regular
+- `KOMTXTB_.ttf` — Bold
+- `KOMTXTI_.ttf` — Italic
+- `KOMTXTBI.ttf` — Bold Italic
+
+## Planned font families
 
 | Family | Accepted filename(s) |
 |---|---|
 | Anime Ace 2.0 BB | `AnimeAce2.0BB.ttf`, `animeace2_reg.ttf`, `animeace2_bld.ttf` |
-| Komika Text | `KOMTXT__.ttf`, `KOMTXTB_.ttf`, `KOMTXTK_.ttf` |
 | CC Wild Words | `CCWildWords.ttf`, `CC Wild Words.ttf`, `WildWords.ttf` |
 
-Do not commit font binaries unless their license explicitly permits redistribution. For a public repository, keep proprietary or restricted font files out of Git and use an approved private asset-delivery method. The manual workflow checks that all three families are present and stops with a clear error if any are missing.
+Do not commit font binaries unless the exact font license explicitly permits redistribution. Keep proprietary or restricted font files out of Git and use an approved private asset-delivery method.
