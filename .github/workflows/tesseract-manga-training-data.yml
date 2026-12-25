@@ -62,23 +62,27 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: python -m pip install --disable-pip-version-check Pillow
-      - name: Validate required licensed font files
+      - name: Download Komika Text from DaFont
+        run: |
+          mkdir -p fonts/komika_text
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://dl.dafont.com/dl/?f=komika_text" \
+            --output "$RUNNER_TEMP/komika_text.zip"
+          unzip -l "$RUNNER_TEMP/komika_text.zip"
+          unzip -o -j "$RUNNER_TEMP/komika_text.zip" '*.ttf' -d fonts/komika_text
+          test -s fonts/komika_text/KOMTXT__.ttf
+          test -s fonts/komika_text/KOMTXTB_.ttf
+          test -s fonts/komika_text/KOMTXTI_.ttf
+          test -s fonts/komika_text/KOMTXTBI.ttf
+      - name: Validate downloaded font files
         run: |
           python - <<'PY'
           from pathlib import Path
-          candidates = {
-              "Anime Ace 2.0 BB": ("AnimeAce2.0BB.ttf", "animeace2_reg.ttf", "animeace2_bld.ttf"),
-              "Komika Text": ("KOMTXT__.ttf", "KOMTXTB_.ttf", "KOMTXTK_.ttf"),
-              "CC Wild Words": ("CCWildWords.ttf", "CC Wild Words.ttf", "WildWords.ttf"),
-          }
-          missing = [
-              family + " (expected: " + ", ".join(names) + ")"
-              for family, names in candidates.items()
-              if not any((Path("fonts") / name).is_file() for name in names)
-          ]
+          required = ("KOMTXT__.ttf", "KOMTXTB_.ttf", "KOMTXTI_.ttf", "KOMTXTBI.ttf")
+          missing = [name for name in required if not (Path("fonts/komika_text") / name).is_file()]
           if missing:
-              raise SystemExit("Required font assets are missing from fonts/:\n- " + "\n- ".join(missing))
-          print("All three target font families are available.")
+              raise SystemExit("Komika Text archive is missing expected files: " + ", ".join(missing))
+          print("Komika Text Regular, Bold, Italic and Bold Italic are ready.")
           PY
       - name: Generate PNG and ground-truth pairs
         run: |
@@ -87,7 +91,8 @@ jobs:
             --corpus corpus/english_manga.txt \
             --output output/tesseract-manga-ground-truth \
             --samples-per-line "${{ inputs.samples_per_line }}" \
-            --seed "${{ inputs.seed }}"
+            --seed "${{ inputs.seed }}" \\
+            --font-families komika_text
       - name: Verify generated dataset
         run: |
           python - <<'PY'
