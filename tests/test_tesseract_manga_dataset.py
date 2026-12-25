@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -7,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PIL import ImageFont
+from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "generate_tesseract_manga_dataset.py"
@@ -25,19 +26,13 @@ def find_system_font() -> Path:
 
 
 class DatasetGeneratorTests(unittest.TestCase):
-    def test_generates_exact_image_and_ground_truth_pairs(self) -> None:
+    def test_generates_pairs_and_printable_ascii_coverage_report(self) -> None:
         source_font = find_system_font()
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             fonts = root / "fonts"
             fonts.mkdir()
-            names = {
-                "AnimeAce2.0BB.ttf",
-                "KOMTXT__.ttf",
-                "CCWildWords.ttf",
-            }
-            for name in names:
-                shutil.copyfile(source_font, fonts / name)
+            shutil.copyfile(source_font, fonts / "KOMTXT__.ttf")
             corpus = root / "corpus.txt"
             corpus.write_text("I KNOW, RIGHT?\nTAKE IT OFF QUICKLY!\n", encoding="utf-8")
             output = root / "output"
@@ -49,22 +44,29 @@ class DatasetGeneratorTests(unittest.TestCase):
                     "--output", str(output),
                     "--samples-per-line", "2",
                     "--seed", "123",
+                    "--font-families", "komika_text",
+                    "--min-char-occurrences", "2",
                 ],
                 check=True,
                 capture_output=True,
                 text=True,
             )
-            self.assertIn("Generated 12 PNG/.gt.txt pairs", result.stdout)
+            self.assertIn("Generated", result.stdout)
             images = sorted(output.rglob("*.png"))
             labels = sorted(output.rglob("*.gt.txt"))
-            self.assertEqual(len(images), 12)
-            self.assertEqual(len(labels), 12)
-            for label in labels:
-                expected = label.read_text(encoding="utf-8")
-                self.assertIn(expected, {"I KNOW, RIGHT?", "TAKE IT OFF QUICKLY!"})
-                image = label.with_suffix("").with_suffix(".png")
-                self.assertTrue(image.is_file(), f"Missing image for {label}")
-                self.assertGreater(ImageFont.truetype(str(source_font), 24).getbbox(expected)[2], 0)
+            self.assertEqual(len(images), len(labels))
+            self.assertGreater(len(images), 0)
+            for image in images:
+                self.assertTrue(image.with_suffix(".gt.txt").is_file())
+            report = json.loads((output / "character-coverage.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["required_character_count"], 95)
+            self.assertEqual(report["minimum_occurrences_per_character_per_style"], 2)
+            font = TTFont(source_font)
+            try:
+                cmap = font.getBestCmap()
+                self.assertTrue(all(ord(char) in cmap for char in report["character_set"]))
+            finally:
+                font.close()
 
     def test_fails_with_actionable_error_when_font_missing(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -77,12 +79,13 @@ class DatasetGeneratorTests(unittest.TestCase):
                     "--fonts-dir", str(root / "empty-fonts"),
                     "--corpus", str(corpus),
                     "--output", str(root / "output"),
+                    "--font-families", "komika_text",
                 ],
                 capture_output=True,
                 text=True,
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Missing anime_ace font", result.stderr)
+            self.assertIn("Missing komika_text font", result.stderr)
 
 
 if __name__ == "__main__":
