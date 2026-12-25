@@ -70,6 +70,7 @@ def generate(
     samples_per_line: int = 8,
     seed: int = 20261225,
     dpi_scale: int = 1,
+    font_families: tuple[str, ...] = tuple(FONT_CANDIDATES),
 ) -> int:
     if samples_per_line < 1:
         raise ValueError("samples_per_line must be >= 1")
@@ -79,7 +80,12 @@ def generate(
     if not lines:
         raise ValueError(f"Corpus is empty: {corpus}")
 
-    fonts = {key: find_font(fonts_dir, key) for key in FONT_CANDIDATES}
+    unknown = set(font_families) - set(FONT_CANDIDATES)
+    if unknown:
+        raise ValueError(f"Unknown font families: {sorted(unknown)}")
+    if not font_families:
+        raise ValueError("Select at least one font family")
+    fonts = {key: find_font(fonts_dir, key) for key in font_families}
     rng = random.Random(seed)
     total = 0
     for key, font_path in fonts.items():
@@ -102,8 +108,16 @@ def main() -> None:
     parser.add_argument("--samples-per-line", type=int, default=8)
     parser.add_argument("--seed", type=int, default=20261225)
     parser.add_argument("--dpi-scale", type=int, default=1)
+    parser.add_argument(
+        "--font-families", nargs="+", choices=tuple(FONT_CANDIDATES),
+        default=list(FONT_CANDIDATES),
+        help="Font families to render (default: all configured families)",
+    )
     args = parser.parse_args()
-    total = generate(args.fonts_dir, args.corpus, args.output, args.samples_per_line, args.seed, args.dpi_scale)
+    total = generate(
+        args.fonts_dir, args.corpus, args.output, args.samples_per_line,
+        args.seed, args.dpi_scale, tuple(args.font_families),
+    )
     print(f"Generated {total} PNG/.gt.txt pairs in {args.output}")
 
 
